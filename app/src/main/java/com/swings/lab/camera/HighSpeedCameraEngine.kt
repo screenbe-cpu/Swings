@@ -17,6 +17,9 @@ import android.os.HandlerThread
 import android.util.Log
 import android.view.Surface
 import java.util.concurrent.Executor
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class TelemetrySnapshot(
     val actualFps: Double,
@@ -68,6 +71,8 @@ class HighSpeedCameraEngine(
     @Volatile
     private var isClosing: Boolean = false
 
+    private val cameraOpenCloseLock = Semaphore(1)
+
     @SuppressLint("MissingPermission")
     fun start(
         diag: BackCameraDiagnostic,
@@ -96,30 +101,46 @@ class HighSpeedCameraEngine(
         val handler = Handler(thread.looper)
         cameraHandler = handler
 
+        if (!cameraOpenCloseLock.tryAcquire(2000, TimeUnit.MILLISECONDS)) {
+            onError("카메라 장치 대기 시간 초과")
+            return
+        }
+        val lockPending = AtomicBoolean(true)
+        fun releaseOpenLock() {
+            if (lockPending.compareAndSet(true, false)) {
+                cameraOpenCloseLock.release()
+            }
+        }
+
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         try {
             manager.openCamera(diag.cameraId, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
+                    cameraDevice = camera
+                    releaseOpenLock()
                     if (isClosing) {
                         camera.close()
+                        cameraDevice = null
                         return
                     }
-                    cameraDevice = camera
                     createSession(camera, mode, previewSurface, encoderSurface, handler)
                 }
 
                 override fun onDisconnected(camera: CameraDevice) {
                     camera.close()
                     cameraDevice = null
+                    releaseOpenLock()
                 }
 
                 override fun onError(camera: CameraDevice, error: Int) {
                     camera.close()
                     cameraDevice = null
+                    releaseOpenLock()
                     onError("CameraDevice error: $error")
                 }
             }, handler)
         } catch (e: Exception) {
+            releaseOpenLock()
             Log.e(TAG, "Failed to open camera", e)
             onError("카메라 열기 실패: ${e.message}")
         }
@@ -136,25 +157,32 @@ class HighSpeedCameraEngine(
 
     fun stop() {
         isClosing = true
+        val locked = runCatching { cameraOpenCloseLock.tryAcquire(2000, TimeUnit.MILLISECONDS) }.getOrDefault(false)
         try {
-            captureSession?.stopRepeating()
-        } catch (_: Exception) {
-        }
-        try {
-            captureSession?.abortCaptures()
-        } catch (_: Exception) {
-        }
-        try {
-            captureSession?.close()
-        } catch (_: Exception) {
-        }
-        captureSession = null
+            try {
+                captureSession?.stopRepeating()
+            } catch (_: Exception) {
+            }
+            try {
+                captureSession?.abortCaptures()
+            } catch (_: Exception) {
+            }
+            try {
+                captureSession?.close()
+            } catch (_: Exception) {
+            }
+            captureSession = null
 
-        try {
-            cameraDevice?.close()
-        } catch (_: Exception) {
+            try {
+                cameraDevice?.close()
+            } catch (_: Exception) {
+            }
+            cameraDevice = null
+        } finally {
+            if (locked) {
+                cameraOpenCloseLock.release()
+            }
         }
-        cameraDevice = null
 
         cameraThread?.quitSafely()
         try {
@@ -243,6 +271,7 @@ class HighSpeedCameraEngine(
                     )
 
                     val chosenIso = computeIso(diag, clampedExposure)
+                    set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                     set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
                     set(CaptureRequest.SENSOR_EXPOSURE_TIME, clampedExposure)
                     set(CaptureRequest.SENSOR_FRAME_DURATION, frameDurationNs)

@@ -26,6 +26,15 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Ensure Android directory exists
+        run: mkdir -p ~/.android
+
+      - name: Cache debug keystore for consistent in-app update signing
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v1
+
       - name: Run Unit Tests
         run: gradle testDebugUnitTest --stacktrace
 
@@ -39,13 +48,15 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
 
-      - name: Publish APK to GitHub Release (latest)
+      - name: Publish APK and version metadata to GitHub Release (latest)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk SwingsLab-debug.apk
+          python3 -c "import json, os, datetime; run_num=int(os.environ.get('GITHUB_RUN_NUMBER','1')); sha=os.environ.get('GITHUB_SHA','')[:7] or 'local'; msg=(os.environ.get('COMMIT_MSG') or 'Swings Lab build').strip().splitlines()[0]; open('version.json','w',encoding='utf-8').write(json.dumps({'versionCode':run_num,'versionName':f'0.2.{run_num}','commit':sha,'builtAt':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),'apkUrl':'https://github.com/screenbe-cpu/Swings/releases/latest/download/SwingsLab-debug.apk','notes':msg},ensure_ascii=False,indent=2))"
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest SwingsLab-debug.apk --clobber
+            gh release upload latest SwingsLab-debug.apk version.json --clobber
           else
-            gh release create latest SwingsLab-debug.apk --target main --title "Swings Lab 테스트 APK (최신)" --notes "SwingsLab-debug.apk를 눌러 갤럭시에 바로 설치하세요."
+            gh release create latest SwingsLab-debug.apk version.json --target main --title "Swings Lab 테스트 APK (최신)" --notes "SwingsLab-debug.apk를 눌러 갤럭시에 바로 설치하세요."
           fi

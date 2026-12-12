@@ -49,4 +49,17 @@
     <string name="toast_report_copied">Diagnostics report copied to clipboard.</string>
     <string name="speed_slow_format">Slow-Mo %1$.1fs</string>
     <string name="speed_normal_format">1x %1$.1fs</string>
+
+    <string name="btn_check_update">Check Update</string>
+    <string name="update_dialog_title">Update Available (%1$s)</string>
+    <string name="update_dialog_message">Current: %1$s (code %2$d)\nLatest: %3$s (code %4$d / %5$s)\n\nNotes:\n%6$s</string>
+    <string name="btn_update_now">Update Now</string>
+    <string name="btn_update_later">Later</string>
+    <string name="update_checking">Checking for updates...</string>
+    <string name="update_up_to_date">Already up to date (%1$s)</string>
+    <string name="update_downloading">Downloading APK... %1$d%%</string>
+    <string name="update_failed">Update failed: %1$s</string>
+    <string name="update_install_permission_title">Install Permission Required</string>
+    <string name="update_install_permission_msg">Please allow \"Install unknown apps\" for Swings Lab in Settings to enable in-app updates.</string>
+    <string name="btn_open_settings">Open Settings</string>
 </resources>

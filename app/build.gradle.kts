@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+val ciCommit = System.getenv("GITHUB_SHA")?.take(7) ?: "local"
+
 android {
     namespace = "com.swings.lab"
     compileSdk = 34
@@ -11,8 +14,15 @@ android {
         applicationId = "com.swings.lab"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0-lab"
+        versionCode = ciRunNumber
+        versionName = "0.2.$ciRunNumber"
+
+        buildConfigField("String", "BUILD_COMMIT", "\"$ciCommit\"")
+        buildConfigField(
+            "String",
+            "UPDATE_METADATA_URL",
+            "\"https://github.com/screenbe-cpu/Swings/releases/latest/download/version.json\""
+        )
     }
 
     buildTypes {
@@ -36,6 +46,7 @@ android {
 
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 }
 

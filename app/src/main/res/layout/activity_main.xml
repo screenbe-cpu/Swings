@@ -5,14 +5,21 @@
     android:layout_height="match_parent"
     android:background="@color/bg_dark">
 
-    <TextureView
-        android:id="@+id/texturePreview"
+    <FrameLayout
+        android:id="@+id/previewContainer"
         android:layout_width="0dp"
         android:layout_height="0dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintTop_toTopOf="parent">
+
+        <com.swings.lab.ui.AspectRatioSurfaceView
+            android:id="@+id/surfacePreview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center" />
+    </FrameLayout>
 
     <!-- Top HUD -->
     <LinearLayout

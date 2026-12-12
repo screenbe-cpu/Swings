@@ -2,13 +2,15 @@ package com.swings.lab
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.Matrix
-import android.graphics.SurfaceTexture
+import android.graphics.Bitmap
 import android.os.Bundle
-import android.view.Surface
-import android.view.TextureView
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.PixelCopy
+import android.view.SurfaceHolder
 import android.view.View
 import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -32,6 +34,9 @@ import com.swings.lab.detection.SwingClassifier
 import com.swings.lab.detection.SwingMotionState
 import com.swings.lab.detection.SwingType
 import com.swings.lab.ui.DiagnosticsBottomSheet
+import com.swings.lab.update.AppUpdater
+import com.swings.lab.update.RemoteVersionInfo
+import com.swings.lab.update.UpdateVersionChecker
 import com.swings.lab.video.RingBufferVideoRecorder
 import com.swings.lab.video.SavedClipResult
 import kotlinx.coroutines.Dispatchers
@@ -39,11 +44,19 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        private const val COPY_WIDTH = 48
+        private const val COPY_HEIGHT = 64
+    }
 
     private lateinit var binding: ActivityMainBinding
 
@@ -71,9 +84,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var audioRecorder: ImpactAudioRecorder
     private val motionAnalyzer = MotionAnalyzer()
 
-    private var previewSurface: Surface? = null
+    private var isSurfaceCreated: Boolean = false
+    private var surfaceWidth: Int = 0
+    private var surfaceHeight: Int = 0
+
+    private var pixelCopyThread: HandlerThread? = null
+    private var pixelCopyHandler: Handler? = null
+
     private var motionLoopJob: Job? = null
     private var prevGrayFrame: ByteArray? = null
+    private var hasRequestedPermissions: Boolean = false
+    private var hasCheckedUpdateOnLaunch: Boolean = false
 
     @Volatile
     private var isPipelineActive: Boolean = false
@@ -93,6 +114,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        pixelCopyThread = HandlerThread("PixelCopyThread").apply { start() }
+        pixelCopyHandler = Handler(pixelCopyThread!!.looper)
 
         cameraEngine = HighSpeedCameraEngine(
             context = this,
@@ -116,23 +140,34 @@ class MainActivity : AppCompatActivity() {
         updateAutoToggleUi()
         updateCountsUi()
 
-        binding.texturePreview.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+        binding.surfacePreview.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                isSurfaceCreated = true
                 if (hasRequiredPermissions()) {
+                    selectedMode?.let { prepareSurfaceForMode(it) }
+                }
+            }
+
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                surfaceWidth = width
+                surfaceHeight = height
+                val mode = selectedMode ?: return
+                if (hasRequiredPermissions() && width == mode.width && height == mode.height) {
                     startPipelineIfReady()
                 }
             }
 
-            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
-                selectedMode?.let { applyPreviewTransform(width, height, it) }
-            }
-
-            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                isSurfaceCreated = false
+                surfaceWidth = 0
+                surfaceHeight = 0
                 stopPipeline()
-                return true
             }
+        })
 
-            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+        if (!hasCheckedUpdateOnLaunch) {
+            hasCheckedUpdateOnLaunch = true
+            checkForUpdates(manual = false)
         }
     }
 
@@ -140,7 +175,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (hasRequiredPermissions()) {
             initializeProbeAndStart()
-        } else {
+        } else if (!hasRequestedPermissions) {
+            hasRequestedPermissions = true
             permissionLauncher.launch(
                 arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
             )
@@ -155,7 +191,98 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         stopPipeline()
         recorder.release()
+        pixelCopyThread?.quitSafely()
+        pixelCopyThread = null
+        pixelCopyHandler = null
         super.onDestroy()
+    }
+
+    fun checkForUpdates(manual: Boolean) {
+        if (manual) {
+            showToast(getString(R.string.update_checking))
+        }
+        lifecycleScope.launch {
+            try {
+                val remote = AppUpdater.checkLatest(BuildConfig.UPDATE_METADATA_URL)
+                if (remote == null) {
+                    if (manual) showToast(getString(R.string.update_failed, "metadata parse error"))
+                    return@launch
+                }
+                val hasUpdate = UpdateVersionChecker.isUpdateAvailable(
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    currentCommit = BuildConfig.BUILD_COMMIT,
+                    remote = remote
+                )
+                if (hasUpdate) {
+                    showUpdateAvailableDialog(remote)
+                } else if (manual) {
+                    showToast(getString(R.string.update_up_to_date, BuildConfig.VERSION_NAME))
+                }
+            } catch (e: Exception) {
+                if (manual) {
+                    showToast(getString(R.string.update_failed, e.message ?: "network"))
+                }
+            }
+        }
+    }
+
+    private fun showUpdateAvailableDialog(remote: RemoteVersionInfo) {
+        if (isFinishing || isDestroyed) return
+        val notes = remote.notes.ifBlank { "-" }
+        val message = getString(
+            R.string.update_dialog_message,
+            BuildConfig.VERSION_NAME,
+            BuildConfig.VERSION_CODE,
+            remote.versionName,
+            remote.versionCode,
+            remote.commit.ifBlank { "-" },
+            notes
+        )
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.update_dialog_title, remote.versionName))
+            .setMessage(message)
+            .setPositiveButton(getString(R.string.btn_update_now)) { _, _ ->
+                startUpdateInstallFlow(remote)
+            }
+            .setNegativeButton(getString(R.string.btn_update_later), null)
+            .show()
+    }
+
+    private fun startUpdateInstallFlow(remote: RemoteVersionInfo) {
+        if (!AppUpdater.canInstallPackages(this)) {
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.update_install_permission_title))
+                .setMessage(getString(R.string.update_install_permission_msg))
+                .setPositiveButton(getString(R.string.btn_open_settings)) { _, _ ->
+                    startActivity(AppUpdater.buildUnknownSourcesIntent(this))
+                }
+                .setNegativeButton(getString(R.string.btn_cancel), null)
+                .show()
+            return
+        }
+
+        val statusView = TextView(this).apply {
+            setPadding(56, 40, 56, 40)
+            text = getString(R.string.update_downloading, 0)
+        }
+        val progressDialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.update_dialog_title, remote.versionName))
+            .setView(statusView)
+            .setCancelable(false)
+            .show()
+
+        lifecycleScope.launch {
+            try {
+                val apkFile = AppUpdater.downloadApk(this@MainActivity, remote.apkUrl) { pct ->
+                    statusView.text = getString(R.string.update_downloading, pct)
+                }
+                progressDialog.dismiss()
+                startActivity(AppUpdater.buildInstallApkIntent(this@MainActivity, apkFile))
+            } catch (e: Exception) {
+                progressDialog.dismiss()
+                showToast(getString(R.string.update_failed, e.message ?: "download"))
+            }
+        }
     }
 
     private fun hasRequiredPermissions(): Boolean {
@@ -175,7 +302,7 @@ class MainActivity : AppCompatActivity() {
             selectedCameraIndex = primaryIdx.coerceAtLeast(0)
             applySelectedCamera(restart = false)
         }
-        startPipelineIfReady()
+        selectedMode?.let { prepareSurfaceForMode(it) }
     }
 
     private fun applySelectedCamera(restart: Boolean) {
@@ -195,32 +322,38 @@ class MainActivity : AppCompatActivity() {
 
         if (restart) {
             stopPipeline()
+            selectedMode?.let { prepareSurfaceForMode(it) }
+        }
+    }
+
+    private fun prepareSurfaceForMode(mode: CaptureMode) {
+        binding.surfacePreview.setAspectRatio(mode.height, mode.width)
+        binding.surfacePreview.holder.setFixedSize(mode.width, mode.height)
+        if (isSurfaceCreated && surfaceWidth == mode.width && surfaceHeight == mode.height) {
             startPipelineIfReady()
         }
     }
 
     private fun startPipelineIfReady() {
-        if (isPipelineActive) return
-        val surfaceTexture = binding.texturePreview.surfaceTexture ?: return
+        if (isPipelineActive || !isSurfaceCreated) return
+        val holder = binding.surfacePreview.holder
+        val previewSurface = holder.surface
+        if (previewSurface == null || !previewSurface.isValid) return
+
         val diag = primaryCamera ?: run {
             showToast(getString(R.string.toast_no_back_camera))
             return
         }
         val mode = selectedMode ?: return
+        if (surfaceWidth != mode.width || surfaceHeight != mode.height) return
 
         isPipelineActive = true
-        surfaceTexture.setDefaultBufferSize(mode.width, mode.height)
-        applyPreviewTransform(binding.texturePreview.width, binding.texturePreview.height, mode)
-
-        val preview = Surface(surfaceTexture)
-        previewSurface = preview
-
         try {
             val encoderSurface = recorder.start(mode, diag.sensorOrientation)
             cameraEngine.start(
                 diag = diag,
                 mode = mode,
-                previewSurface = preview,
+                previewSurface = previewSurface,
                 encoderSurface = encoderSurface,
                 shutter = selectedShutter,
                 iso = selectedIso
@@ -245,8 +378,6 @@ class MainActivity : AppCompatActivity() {
         audioRecorder.stop()
         cameraEngine.stop()
         recorder.stop()
-        previewSurface?.release()
-        previewSurface = null
         prevGrayFrame = null
     }
 
@@ -254,7 +385,7 @@ class MainActivity : AppCompatActivity() {
         selectedMode = newMode
         binding.btnCaptureMode.text = newMode.displayLabel(getString(R.string.tag_high_speed))
         stopPipeline()
-        startPipelineIfReady()
+        prepareSurfaceForMode(newMode)
     }
 
     private fun startMotionLoop() {
@@ -285,66 +416,89 @@ class MainActivity : AppCompatActivity() {
                     continue
                 }
 
-                if (binding.texturePreview.isAvailable) {
-                    val bmp = binding.texturePreview.getBitmap(48, 64)
-                    if (bmp != null) {
-                        val w = bmp.width
-                        val h = bmp.height
-                        val pixels = IntArray(w * h)
-                        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
-                        bmp.recycle()
-
-                        val prev = prevGrayFrame
-                        val result = withContext(Dispatchers.Default) {
-                            val gray = MotionAnalyzer.extractCenterGrayscale(pixels, w, h)
-                            val energy = if (prev != null && prev.size == gray.size) {
-                                MotionAnalyzer.computeFrameDiffScore(prev, gray)
-                            } else {
-                                null
-                            }
-                            gray to energy
+                val pixels = captureSmallPreviewFrame()
+                if (pixels != null) {
+                    val prev = prevGrayFrame
+                    val result = withContext(Dispatchers.Default) {
+                        val gray = MotionAnalyzer.extractCenterGrayscale(pixels, COPY_WIDTH, COPY_HEIGHT)
+                        val energy = if (prev != null && prev.size == gray.size) {
+                            MotionAnalyzer.computeFrameDiffScore(prev, gray)
+                        } else {
+                            null
                         }
-                        prevGrayFrame = result.first
-                        val energy = result.second
-                        if (energy != null) {
-                            val update = motionAnalyzer.update(energy, System.currentTimeMillis())
-                            renderMotionUi(energy, update.state)
+                        gray to energy
+                    }
+                    prevGrayFrame = result.first
+                    val energy = result.second
+                    if (energy != null) {
+                        val update = motionAnalyzer.update(energy, System.currentTimeMillis())
+                        renderMotionUi(energy, update.state)
 
-                            if (autoDetectEnabled && update.completedSwing != null) {
-                                val classified = SwingClassifier.classify(
-                                    motion = update.completedSwing,
-                                    recentImpacts = audioRecorder.recentImpactsSnapshot(),
-                                    audioThreshold = audioThreshold
-                                )
-                                val prefix = when (classified.type) {
-                                    SwingType.REAL_SHOT -> "SHOT"
-                                    SwingType.PRACTICE_SWING -> "PRACTICE"
-                                }
-                                val label = if (classified.type == SwingType.REAL_SHOT) {
-                                    getString(R.string.status_shot_detected)
-                                } else {
-                                    getString(R.string.status_practice_detected)
-                                }
-                                binding.tvSwingStatus.text = label
-                                binding.tvSwingStatus.setTextColor(
-                                    ContextCompat.getColor(
-                                        this@MainActivity,
-                                        if (classified.type == SwingType.REAL_SHOT) R.color.accent_green else R.color.accent_cyan
-                                    )
-                                )
-                                recorder.requestSave(
-                                    prefix = prefix,
-                                    slowMoEnabled = slowMoEnabled,
-                                    preSeconds = 3.0,
-                                    postSeconds = 1.8
-                                )
+                        if (autoDetectEnabled && update.completedSwing != null) {
+                            val classified = SwingClassifier.classify(
+                                motion = update.completedSwing,
+                                recentImpacts = audioRecorder.recentImpactsSnapshot(),
+                                audioThreshold = audioThreshold
+                            )
+                            val prefix = when (classified.type) {
+                                SwingType.REAL_SHOT -> "SHOT"
+                                SwingType.PRACTICE_SWING -> "PRACTICE"
                             }
+                            val label = if (classified.type == SwingType.REAL_SHOT) {
+                                getString(R.string.status_shot_detected)
+                            } else {
+                                getString(R.string.status_practice_detected)
+                            }
+                            binding.tvSwingStatus.text = label
+                            binding.tvSwingStatus.setTextColor(
+                                ContextCompat.getColor(
+                                    this@MainActivity,
+                                    if (classified.type == SwingType.REAL_SHOT) R.color.accent_green else R.color.accent_cyan
+                                )
+                            )
+                            recorder.requestSave(
+                                prefix = prefix,
+                                slowMoEnabled = slowMoEnabled,
+                                preSeconds = 3.0,
+                                postSeconds = 1.8
+                            )
                         }
                     }
                 }
                 delay(125L)
             }
         }
+    }
+
+    private suspend fun captureSmallPreviewFrame(): IntArray? {
+        val handler = pixelCopyHandler ?: return null
+        if (!isSurfaceCreated || !binding.surfacePreview.holder.surface.isValid) return null
+
+        val bmp = Bitmap.createBitmap(COPY_WIDTH, COPY_HEIGHT, Bitmap.Config.ARGB_8888)
+        val copied = withTimeoutOrNull(250L) {
+            suspendCancellableCoroutine { cont ->
+                try {
+                    PixelCopy.request(
+                        binding.surfacePreview,
+                        bmp,
+                        { copyResult ->
+                            if (cont.isActive) {
+                                cont.resume(copyResult == PixelCopy.SUCCESS)
+                            }
+                        },
+                        handler
+                    )
+                } catch (_: IllegalArgumentException) {
+                    if (cont.isActive) cont.resume(false)
+                }
+            }
+        } ?: false
+
+        if (!copied) return null
+        val pixels = IntArray(COPY_WIDTH * COPY_HEIGHT)
+        bmp.getPixels(pixels, 0, COPY_WIDTH, 0, 0, COPY_WIDTH, COPY_HEIGHT)
+        bmp.recycle()
+        return pixels
     }
 
     private fun setupUiListeners() {
@@ -563,25 +717,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateCountsUi() {
         binding.tvClipCounts.text = getString(R.string.clip_counts_format, shotCount, practiceCount)
-    }
-
-    private fun applyPreviewTransform(viewWidth: Int, viewHeight: Int, mode: CaptureMode) {
-        if (viewWidth <= 0 || viewHeight <= 0) return
-        // Back sensor is landscape (width > height); in portrait screen, displayed aspect is height / width
-        val bufferAspect = mode.height.toFloat() / mode.width.toFloat()
-        val viewAspect = viewWidth.toFloat() / viewHeight.toFloat()
-        val scaleX: Float
-        val scaleY: Float
-        if (viewAspect > bufferAspect) {
-            scaleX = 1f
-            scaleY = viewAspect / bufferAspect
-        } else {
-            scaleX = bufferAspect / viewAspect
-            scaleY = 1f
-        }
-        val matrix = Matrix()
-        matrix.setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f)
-        binding.texturePreview.setTransform(matrix)
     }
 
     private fun showToast(msg: String) {

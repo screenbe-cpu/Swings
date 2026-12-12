@@ -9,6 +9,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import com.swings.lab.BuildConfig
+import com.swings.lab.MainActivity
 import com.swings.lab.R
 import com.swings.lab.databinding.DialogDiagnosticsBinding
 
@@ -40,12 +42,19 @@ class DiagnosticsBottomSheet : BottomSheetDialogFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        val reportText = arguments?.getString(ARG_REPORT).orEmpty()
-        binding.tvDiagnosticsBody.text = reportText
+        val rawReport = arguments?.getString(ARG_REPORT).orEmpty()
+        val versionHeader = "앱 버전: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE} / ${BuildConfig.BUILD_COMMIT})"
+        val fullReport = "$versionHeader\n\n$rawReport"
+        binding.tvDiagnosticsBody.text = fullReport
+
+        binding.btnCheckUpdate.setOnClickListener {
+            dismiss()
+            (activity as? MainActivity)?.checkForUpdates(manual = true)
+        }
 
         binding.btnCopyReport.setOnClickListener {
             val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("SwingsLabCameraReport", reportText))
+            clipboard.setPrimaryClip(ClipData.newPlainText("SwingsLabCameraReport", fullReport))
             Toast.makeText(requireContext(), getString(R.string.toast_report_copied), Toast.LENGTH_SHORT).show()
         }
 
