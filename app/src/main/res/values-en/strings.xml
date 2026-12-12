@@ -16,13 +16,15 @@
 
     <string name="mode_placeholder">Mode</string>
     <string name="mode_no_cam">No Cam</string>
+    <string name="lens_placeholder">Rear</string>
+    <string name="lens_format">Cam%1$s</string>
     <string name="mode_picker_title">Select Capture Mode</string>
     <string name="btn_cancel">Cancel</string>
     <string name="shutter_auto">Auto</string>
     <string name="iso_auto_match">Auto-Match</string>
     <string name="iso_button_format">ISO: %1$s</string>
     <string name="telemetry_placeholder">-- fps | AE</string>
-    <string name="telemetry_format">%1$s (%2$s) | %3$s | ISO %4$d [%5$s]</string>
+    <string name="telemetry_format">%1$s (%2$s·%3$s) | Buf %4$.1fs | %5$s | ISO %6$d [%7$s]</string>
     <string name="fps_format">%1$dfps</string>
     <string name="fps_unknown">--fps</string>
     <string name="tag_high_speed">HS</string>
@@ -35,6 +37,7 @@
     <string name="status_swing">SWING · Motion Detected!</string>
     <string name="status_cooldown">COOLDOWN · Processing</string>
     <string name="status_manual_mode">Manual Mode (Auto OFF)</string>
+    <string name="status_arming">Arming · Auto starts in %1$ds</string>
     <string name="status_shot_detected">Real Shot! Saving...</string>
     <string name="status_practice_detected">Practice Swing! Saving...</string>
     <string name="clip_counts_format">Shot %1$d | Prac %2$d</string>

@@ -22,9 +22,9 @@ data class CaptureMode(
 
     fun displayLabel(highSpeedTag: String): String {
         val resTag = when {
-            width >= 3840 -> "4K"
-            height == 1080 || width == 1920 -> "1080p"
-            height == 720 || width == 1280 -> "720p"
+            width == 3840 && height == 2160 -> "4K"
+            width == 1920 && height == 1080 -> "1080p"
+            width == 1280 && height == 720 -> "720p"
             else -> "${width}x${height}"
         }
         val hsTag = if (isHighSpeed) " ($highSpeedTag)" else ""
@@ -154,11 +154,17 @@ object CameraProbe {
         val result = mutableListOf<CaptureMode>()
         val seenKeys = mutableSetOf<String>()
 
-        // 1. High-speed modes (1080p/720p, fixed-rate ranges first e.g. [120, 120], [240, 240])
+        // 1. High-speed modes (prefer standard 16:9 1080p/720p when available; fixed-rate ranges first)
+        val hasStandard16x9Hs = hsEntries.any {
+            (it.size.width == 1920 && it.size.height == 1080) ||
+                (it.size.width == 1280 && it.size.height == 720)
+        }
         for (entry in hsEntries) {
             val w = entry.size.width
             val h = entry.size.height
             if (w < 1280 || h < 720) continue
+            val isStandard16x9 = (w == 1920 && h == 1080) || (w == 1280 && h == 720)
+            if (hasStandard16x9Hs && !isStandard16x9) continue
             val sortedRanges = entry.fpsRanges.sortedWith(
                 compareByDescending<Range<Int>> { it.lower == it.upper }
                     .thenByDescending { it.upper }
@@ -216,10 +222,9 @@ object CameraProbe {
             }
         }
 
-        // Prioritize 1080p@120/240 HS -> 720p@240/120 HS -> 1080p@60 -> 1080p@30
+        // Prioritize stable 1080p@120fps HS first, then 720p@240fps, 1080p@240fps, 720p@120fps, then 60/30fps
         val sorted = result.sortedWith(
-            compareByDescending<CaptureMode> { it.isHighSpeed }
-                .thenByDescending { if (it.isHighSpeed && it.height == 1080) 1 else 0 }
+            compareBy<CaptureMode> { modePriority(it) }
                 .thenByDescending { it.targetFps }
                 .thenByDescending { it.width * it.height }
         )
@@ -237,6 +242,17 @@ object CameraProbe {
                 isHighSpeed = false
             )
         )
+    }
+
+    private fun modePriority(mode: CaptureMode): Int {
+        if (!mode.isHighSpeed) return 100 - mode.targetFps
+        return when {
+            mode.width == 1920 && mode.height == 1080 && mode.targetFps == 120 -> 0
+            mode.width == 1280 && mode.height == 720 && mode.targetFps == 240 -> 1
+            mode.width == 1920 && mode.height == 1080 && mode.targetFps == 240 -> 2
+            mode.width == 1280 && mode.height == 720 && mode.targetFps == 120 -> 3
+            else -> 10
+        }
     }
 
     private fun hardwareLevelName(level: Int?): String = when (level) {

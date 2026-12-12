@@ -6,6 +6,7 @@ import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraConstrainedHighSpeedCaptureSession
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
@@ -22,7 +23,8 @@ data class TelemetrySnapshot(
     val exposureNs: Long,
     val iso: Int,
     val isHighSpeedActive: Boolean,
-    val isManualShutter: Boolean
+    val isManualShutter: Boolean,
+    val framesDelivered: Long
 )
 
 class HighSpeedCameraEngine(
@@ -58,6 +60,8 @@ class HighSpeedCameraEngine(
 
     private var fpsWindowStartNs: Long = 0L
     private var fpsFrameCount: Int = 0
+    private var totalFramesDelivered: Long = 0L
+    private var consecutiveFailures: Int = 0
     private var measuredFps: Double = 0.0
     private var lastTelemetryDispatchMs: Long = 0L
 
@@ -83,6 +87,8 @@ class HighSpeedCameraEngine(
         this.isoPreset = iso
         this.fpsWindowStartNs = 0L
         this.fpsFrameCount = 0
+        this.totalFramesDelivered = 0L
+        this.consecutiveFailures = 0
         this.measuredFps = 0.0
 
         val thread = HandlerThread("Camera2Thread").apply { start() }
@@ -132,6 +138,10 @@ class HighSpeedCameraEngine(
         isClosing = true
         try {
             captureSession?.stopRepeating()
+        } catch (_: Exception) {
+        }
+        try {
+            captureSession?.abortCaptures()
         } catch (_: Exception) {
         }
         try {
@@ -272,6 +282,8 @@ class HighSpeedCameraEngine(
             request: CaptureRequest,
             result: TotalCaptureResult
         ) {
+            consecutiveFailures = 0
+            totalFramesDelivered++
             val timestampNs = result.get(CaptureResult.SENSOR_TIMESTAMP) ?: return
             val expNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: lastAutoExposureNs
             val iso = result.get(CaptureResult.SENSOR_SENSITIVITY) ?: lastAutoIso
@@ -304,9 +316,22 @@ class HighSpeedCameraEngine(
                         exposureNs = expNs,
                         iso = iso,
                         isHighSpeedActive = mode?.isHighSpeed == true,
-                        isManualShutter = shutterPreset != ShutterPreset.AUTO
+                        isManualShutter = shutterPreset != ShutterPreset.AUTO,
+                        framesDelivered = totalFramesDelivered
                     )
                 )
+            }
+        }
+
+        override fun onCaptureFailed(
+            session: CameraCaptureSession,
+            request: CaptureRequest,
+            failure: CaptureFailure
+        ) {
+            if (isClosing) return
+            consecutiveFailures++
+            if (consecutiveFailures == 10 || consecutiveFailures % 60 == 0) {
+                onError("카메라 캡처 지연/실패 (${failure.reason})")
             }
         }
     }

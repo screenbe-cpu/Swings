@@ -32,6 +32,7 @@ class CircularEncoderBufferTest {
         }
         assertEquals(4_000_000L, buffer.latestPtsUs())
         assertTrue(buffer.packetCount() <= 22)
+        assertTrue(buffer.bufferDurationSec() in 1.8..2.1)
     }
 
     @Test

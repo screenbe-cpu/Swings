@@ -29,6 +29,16 @@
         app:layout_constraintTop_toTopOf="parent">
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCameraLens"
+            style="@style/Widget.SwingsLab.ShutterButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:text="@string/lens_placeholder"
+            android:textColor="@color/accent_amber"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCaptureMode"
             style="@style/Widget.SwingsLab.ShutterButton"
             android:layout_width="wrap_content"
@@ -68,8 +78,8 @@
         android:paddingTop="6dp"
         android:paddingEnd="16dp"
         android:paddingBottom="6dp"
-        android:text="@string/status_ready"
-        android:textColor="@color/accent_green"
+        android:text="@string/status_manual_mode"
+        android:textColor="@color/text_secondary"
         android:textSize="14sp"
         android:textStyle="bold"
         app:layout_constraintEnd_toEndOf="parent"

@@ -16,13 +16,15 @@
 
     <string name="mode_placeholder">모드</string>
     <string name="mode_no_cam">카메라 없음</string>
+    <string name="lens_placeholder">후면</string>
+    <string name="lens_format">렌즈%1$s</string>
     <string name="mode_picker_title">촬영 모드 선택</string>
     <string name="btn_cancel">취소</string>
     <string name="shutter_auto">자동</string>
     <string name="iso_auto_match">자동맞춤</string>
     <string name="iso_button_format">ISO: %1$s</string>
     <string name="telemetry_placeholder">-- fps | 자동노출</string>
-    <string name="telemetry_format">%1$s (%2$s) | %3$s | ISO %4$d [%5$s]</string>
+    <string name="telemetry_format">%1$s (%2$s·%3$s) | 버퍼 %4$.1fs | %5$s | ISO %6$d [%7$s]</string>
     <string name="fps_format">%1$dfps</string>
     <string name="fps_unknown">--fps</string>
     <string name="tag_high_speed">고속</string>
@@ -35,6 +37,7 @@
     <string name="status_swing">감지 · 스윙 진행중!</string>
     <string name="status_cooldown">처리 · 클립 저장 대기</string>
     <string name="status_manual_mode">수동 모드 (자동감지 OFF)</string>
+    <string name="status_arming">준비중 · %1$d초 뒤 자동감지 시작</string>
     <string name="status_shot_detected">본스윙 감지! 저장 중...</string>
     <string name="status_practice_detected">빈스윙 감지! 저장 중...</string>
     <string name="clip_counts_format">본 %1$d | 빈 %2$d</string>

@@ -3,6 +3,7 @@ package com.swings.lab.video
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.util.Log
 import android.view.Surface
@@ -31,7 +32,8 @@ class RingBufferVideoRecorder(
 ) {
     companion object {
         private const val TAG = "RingBufferRecorder"
-        private const val DEQUEUE_TIMEOUT_US = 10_000L
+        private const val DEQUEUE_TIMEOUT_US = 5_000L
+        private const val MIN_BUFFER_FOR_SAVE_SEC = 0.8
     }
 
     private data class PendingSave(
@@ -42,7 +44,10 @@ class RingBufferVideoRecorder(
         val slowFactor: Double
     )
 
-    private val ringBuffer = CircularEncoderBuffer(maxDurationUs = 7_500_000L)
+    private val ringBuffer = CircularEncoderBuffer(
+        maxDurationUs = 8_000_000L,
+        maxBytes = 40L * 1024L * 1024L
+    )
     private val pendingLock = Any()
     private val pendingSaves = mutableListOf<PendingSave>()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -57,8 +62,14 @@ class RingBufferVideoRecorder(
     @Volatile
     private var isRunning: Boolean = false
 
+    @Volatile
+    var activeCodecLabel: String = "AVC"
+        private set
+
     private var activeMode: CaptureMode? = null
     private var orientationDegrees: Int = 90
+
+    fun bufferDurationSec(): Double = ringBuffer.bufferDurationSec()
 
     fun start(mode: CaptureMode, sensorOrientation: Int): Surface {
         stop()
@@ -68,14 +79,16 @@ class RingBufferVideoRecorder(
         ringBuffer.clear()
 
         val bitrate = when {
+            mode.width >= 1920 && mode.targetFps >= 200 -> 24_000_000
             mode.width >= 1920 && mode.targetFps >= 120 -> 18_000_000
             mode.width >= 1920 && mode.targetFps >= 60 -> 14_000_000
+            mode.targetFps >= 200 -> 16_000_000
             mode.targetFps >= 120 -> 12_000_000
             else -> 9_000_000
         }
 
-        val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        configureEncoder(encoder, mode, bitrate)
+        val (encoder, codecTag) = selectBestMimeAndConfigure(mode, bitrate)
+        activeCodecLabel = codecTag
 
         val surface = encoder.createInputSurface()
         encoder.start()
@@ -96,8 +109,8 @@ class RingBufferVideoRecorder(
     ): String? {
         val mode = activeMode ?: return null
         val triggerPts = ringBuffer.latestPtsUs()
-        if (triggerPts <= 0L) {
-            onSaveError("버퍼가 아직 준비되지 않았습니다. 1초 후 다시 시도하세요.")
+        if (triggerPts <= 0L || ringBuffer.bufferDurationSec() < MIN_BUFFER_FOR_SAVE_SEC) {
+            onSaveError("버퍼 준비 중입니다. 잠시 후 다시 시도하세요.")
             return null
         }
 
@@ -166,18 +179,52 @@ class RingBufferVideoRecorder(
         ioScope.cancel()
     }
 
-    private fun configureEncoder(encoder: MediaCodec, mode: CaptureMode, bitrate: Int) {
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, mode.width, mode.height).apply {
+    private fun selectBestMimeAndConfigure(mode: CaptureMode, bitrate: Int): Pair<MediaCodec, String> {
+        val mimePriority = if (mode.targetFps >= 120) {
+            listOf(MediaFormat.MIMETYPE_VIDEO_HEVC, MediaFormat.MIMETYPE_VIDEO_AVC)
+        } else {
+            listOf(MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_VIDEO_HEVC)
+        }
+
+        val regularCodecs = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        for (mime in mimePriority) {
+            val hwEncoder = regularCodecs.firstOrNull { info ->
+                if (!info.isEncoder || info.isAlias || !info.isHardwareAccelerated) return@firstOrNull false
+                if (!info.supportedTypes.any { it.equals(mime, ignoreCase = true) }) return@firstOrNull false
+                val caps = runCatching { info.getCapabilitiesForType(mime).videoCapabilities }.getOrNull()
+                caps?.areSizeAndRateSupported(mode.width, mode.height, mode.targetFps.toDouble()) == true
+            }
+            if (hwEncoder != null) {
+                try {
+                    val encoder = MediaCodec.createByCodecName(hwEncoder.name)
+                    configureEncoder(encoder, mime, mode, bitrate)
+                    val tag = if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC) "HEVC" else "AVC"
+                    Log.i(TAG, "Using hardware encoder ${hwEncoder.name} ($tag) for ${mode.width}x${mode.height}@${mode.targetFps}")
+                    return encoder to tag
+                } catch (e: Exception) {
+                    Log.w(TAG, "Hardware encoder ${hwEncoder.name} failed config, trying fallback", e)
+                }
+            }
+        }
+
+        val fallback = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        configureEncoder(fallback, MediaFormat.MIMETYPE_VIDEO_AVC, mode, bitrate)
+        return fallback to "AVC"
+    }
+
+    private fun configureEncoder(encoder: MediaCodec, mime: String, mode: CaptureMode, bitrate: Int) {
+        val format = MediaFormat.createVideoFormat(mime, mode.width, mode.height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, mode.targetFps)
+            setInteger(MediaFormat.KEY_OPERATING_RATE, mode.targetFps)
+            setInteger(MediaFormat.KEY_PRIORITY, 0)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
         try {
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         } catch (e: Exception) {
-            // Some HALs reject high KEY_FRAME_RATE in MediaFormat even when surface encodes fine
-            Log.w(TAG, "Encoder rejected fps=${mode.targetFps}, retrying with 30fps metadata", e)
+            Log.w(TAG, "Encoder rejected fps=${mode.targetFps}, retrying without high frame-rate hint", e)
             format.setInteger(MediaFormat.KEY_FRAME_RATE, 30)
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         }
@@ -251,15 +298,15 @@ class RingBufferVideoRecorder(
                 onSaveError("클립 저장 실패: 키프레임 버퍼 부족")
                 continue
             }
-            val scaledPts = CircularEncoderBuffer.computeScaledPtsUs(packets, save.slowFactor)
-            val durationSec = if (scaledPts.size >= 2) {
-                (scaledPts.last() - scaledPts.first()) / 1_000_000.0
-            } else {
-                0.0
-            }
 
             ioScope.launch {
                 try {
+                    val scaledPts = CircularEncoderBuffer.computeScaledPtsUs(packets, save.slowFactor)
+                    val durationSec = if (scaledPts.size >= 2) {
+                        (scaledPts.last() - scaledPts.first()) / 1_000_000.0
+                    } else {
+                        0.0
+                    }
                     GalleryMediaStoreSaver.saveMp4(
                         context = context,
                         outputFormat = format,

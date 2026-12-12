@@ -43,6 +43,13 @@ class CircularEncoderBuffer(
     fun latestPtsUs(): Long = packets.lastOrNull()?.ptsUs ?: 0L
 
     @Synchronized
+    fun bufferDurationSec(): Double {
+        if (packets.size < 2) return 0.0
+        val spanUs = (packets.last().ptsUs - packets.first().ptsUs).coerceAtLeast(0L)
+        return spanUs / 1_000_000.0
+    }
+
+    @Synchronized
     fun packetCount(): Int = packets.size
 
     @Synchronized

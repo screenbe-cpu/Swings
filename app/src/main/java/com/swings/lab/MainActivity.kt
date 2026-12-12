@@ -7,6 +7,7 @@ import android.graphics.SurfaceTexture
 import android.os.Bundle
 import android.view.Surface
 import android.view.TextureView
+import android.view.View
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,10 +34,13 @@ import com.swings.lab.detection.SwingType
 import com.swings.lab.ui.DiagnosticsBottomSheet
 import com.swings.lab.video.RingBufferVideoRecorder
 import com.swings.lab.video.SavedClipResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
@@ -44,6 +48,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
 
     private var cameraReport: CameraReport? = null
+    private var backCameras: List<BackCameraDiagnostic> = emptyList()
+    private var selectedCameraIndex: Int = 0
     private var primaryCamera: BackCameraDiagnostic? = null
     private var availableModes: List<CaptureMode> = emptyList()
     private var selectedMode: CaptureMode? = null
@@ -51,7 +57,8 @@ class MainActivity : AppCompatActivity() {
     private var selectedShutter: ShutterPreset = ShutterPreset.AUTO
     private var selectedIso: IsoPreset = IsoPreset.AUTO_MATCH
     private var slowMoEnabled: Boolean = true
-    private var autoDetectEnabled: Boolean = true
+    private var autoDetectEnabled: Boolean = false
+    private var armingUntilMs: Long = 0L
 
     private var motionThreshold: Float = 18f
     private var audioThreshold: Float = 35f
@@ -161,13 +168,35 @@ class MainActivity : AppCompatActivity() {
         if (cameraReport == null) {
             val report = CameraProbe.probeBackCameras(this)
             cameraReport = report
-            primaryCamera = report.primaryCamera
-            availableModes = report.primaryCamera?.selectableModes.orEmpty()
-            selectedMode = availableModes.firstOrNull()
-            binding.btnCaptureMode.text = selectedMode?.displayLabel(getString(R.string.tag_high_speed))
-                ?: getString(R.string.mode_no_cam)
+            backCameras = report.backCameras
+            val primaryIdx = report.primaryCamera?.let { prim ->
+                backCameras.indexOfFirst { it.cameraId == prim.cameraId }
+            } ?: 0
+            selectedCameraIndex = primaryIdx.coerceAtLeast(0)
+            applySelectedCamera(restart = false)
         }
         startPipelineIfReady()
+    }
+
+    private fun applySelectedCamera(restart: Boolean) {
+        val diag = backCameras.getOrNull(selectedCameraIndex) ?: cameraReport?.primaryCamera
+        primaryCamera = diag
+        availableModes = diag?.selectableModes.orEmpty()
+        selectedMode = availableModes.firstOrNull()
+        binding.btnCaptureMode.text = selectedMode?.displayLabel(getString(R.string.tag_high_speed))
+            ?: getString(R.string.mode_no_cam)
+
+        if (backCameras.size > 1 && diag != null) {
+            binding.btnCameraLens.visibility = View.VISIBLE
+            binding.btnCameraLens.text = getString(R.string.lens_format, diag.cameraId)
+        } else {
+            binding.btnCameraLens.visibility = View.GONE
+        }
+
+        if (restart) {
+            stopPipeline()
+            startPipelineIfReady()
+        }
     }
 
     private fun startPipelineIfReady() {
@@ -199,6 +228,9 @@ class MainActivity : AppCompatActivity() {
             audioRecorder.start()
             motionAnalyzer.reset()
             prevGrayFrame = null
+            if (autoDetectEnabled) {
+                armingUntilMs = System.currentTimeMillis() + 2000L
+            }
             startMotionLoop()
         } catch (e: Exception) {
             isPipelineActive = false
@@ -229,8 +261,32 @@ class MainActivity : AppCompatActivity() {
         motionLoopJob?.cancel()
         motionLoopJob = lifecycleScope.launch {
             while (isActive && isPipelineActive) {
+                if (!autoDetectEnabled) {
+                    prevGrayFrame = null
+                    binding.progressMotion.progress = 0
+                    binding.tvMotionValue.text = "0 / ${motionThreshold.roundToInt()}"
+                    binding.tvSwingStatus.text = getString(R.string.status_manual_mode)
+                    binding.tvSwingStatus.setTextColor(
+                        ContextCompat.getColor(this@MainActivity, R.color.text_secondary)
+                    )
+                    delay(125L)
+                    continue
+                }
+
+                val nowMs = System.currentTimeMillis()
+                if (nowMs < armingUntilMs) {
+                    prevGrayFrame = null
+                    val remSec = ceil((armingUntilMs - nowMs) / 1000.0).toInt().coerceAtLeast(1)
+                    binding.tvSwingStatus.text = getString(R.string.status_arming, remSec)
+                    binding.tvSwingStatus.setTextColor(
+                        ContextCompat.getColor(this@MainActivity, R.color.accent_amber)
+                    )
+                    delay(125L)
+                    continue
+                }
+
                 if (binding.texturePreview.isAvailable) {
-                    val bmp = binding.texturePreview.getBitmap(96, 128)
+                    val bmp = binding.texturePreview.getBitmap(48, 64)
                     if (bmp != null) {
                         val w = bmp.width
                         val h = bmp.height
@@ -238,14 +294,20 @@ class MainActivity : AppCompatActivity() {
                         bmp.getPixels(pixels, 0, w, 0, 0, w, h)
                         bmp.recycle()
 
-                        val gray = MotionAnalyzer.extractCenterGrayscale(pixels, w, h)
                         val prev = prevGrayFrame
-                        prevGrayFrame = gray
-
-                        if (prev != null && prev.size == gray.size) {
-                            val energy = MotionAnalyzer.computeFrameDiffScore(prev, gray)
-                            val nowMs = System.currentTimeMillis()
-                            val update = motionAnalyzer.update(energy, nowMs)
+                        val result = withContext(Dispatchers.Default) {
+                            val gray = MotionAnalyzer.extractCenterGrayscale(pixels, w, h)
+                            val energy = if (prev != null && prev.size == gray.size) {
+                                MotionAnalyzer.computeFrameDiffScore(prev, gray)
+                            } else {
+                                null
+                            }
+                            gray to energy
+                        }
+                        prevGrayFrame = result.first
+                        val energy = result.second
+                        if (energy != null) {
+                            val update = motionAnalyzer.update(energy, System.currentTimeMillis())
                             renderMotionUi(energy, update.state)
 
                             if (autoDetectEnabled && update.completedSwing != null) {
@@ -280,12 +342,18 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                delay(80L)
+                delay(125L)
             }
         }
     }
 
     private fun setupUiListeners() {
+        binding.btnCameraLens.setOnClickListener {
+            if (backCameras.size <= 1) return@setOnClickListener
+            selectedCameraIndex = (selectedCameraIndex + 1) % backCameras.size
+            applySelectedCamera(restart = true)
+        }
+
         binding.btnCaptureMode.setOnClickListener {
             if (availableModes.isEmpty()) return@setOnClickListener
             val hsTag = getString(R.string.tag_high_speed)
@@ -362,6 +430,11 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnAutoToggle.setOnClickListener {
             autoDetectEnabled = !autoDetectEnabled
+            if (autoDetectEnabled) {
+                motionAnalyzer.reset()
+                prevGrayFrame = null
+                armingUntilMs = System.currentTimeMillis() + 2000L
+            }
             updateAutoToggleUi()
         }
 
@@ -391,6 +464,8 @@ class MainActivity : AppCompatActivity() {
             R.string.telemetry_format,
             fpsText,
             hsText,
+            recorder.activeCodecLabel,
+            recorder.bufferDurationSec(),
             shutterText,
             snapshot.iso,
             aeText
@@ -448,15 +523,6 @@ class MainActivity : AppCompatActivity() {
         showToast(getString(R.string.toast_clip_saved, result.fileName, speedLabel))
     }
 
-    private fun updateIsoButtonUi() {
-        val isoLabel = if (selectedIso == IsoPreset.AUTO_MATCH) {
-            getString(R.string.iso_auto_match)
-        } else {
-            selectedIso.label
-        }
-        binding.btnIsoMode.text = getString(R.string.iso_button_format, isoLabel)
-    }
-
     private fun updateShutterButtonsUi() {
         val pairs: List<Pair<MaterialButton, ShutterPreset>> = listOf(
             binding.btnShutterAuto to ShutterPreset.AUTO,
@@ -472,6 +538,15 @@ class MainActivity : AppCompatActivity() {
             btn.setTextColor(if (selected) activeColor else inactiveColor)
             btn.setStrokeColorResource(if (selected) R.color.accent_green else R.color.hud_stroke)
         }
+    }
+
+    private fun updateIsoButtonUi() {
+        val isoLabel = if (selectedIso == IsoPreset.AUTO_MATCH) {
+            getString(R.string.iso_auto_match)
+        } else {
+            selectedIso.label
+        }
+        binding.btnIsoMode.text = getString(R.string.iso_button_format, isoLabel)
     }
 
     private fun updateAutoToggleUi() {

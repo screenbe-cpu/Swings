@@ -25,8 +25,8 @@ data class MotionUpdate(
 class MotionAnalyzer(
     var swingThreshold: Float = 18f,
     var stillThreshold: Float = 4.5f,
-    private val stillDurationMs: Long = 350L,
-    private val minSwingDurationMs: Long = 220L,
+    private val stillDurationMs: Long = 800L,
+    private val minSwingDurationMs: Long = 250L,
     private val maxSwingDurationMs: Long = 2800L,
     private val quietExitMs: Long = 220L,
     private val cooldownMs: Long = 3000L
