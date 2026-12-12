@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -36,3 +38,14 @@ jobs:
           name: SwingsLab-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - name: Publish APK to GitHub Release (latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk SwingsLab-debug.apk
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest SwingsLab-debug.apk --clobber
+          else
+            gh release create latest SwingsLab-debug.apk --target main --title "Swings Lab 테스트 APK (최신)" --notes "SwingsLab-debug.apk를 눌러 갤럭시에 바로 설치하세요."
+          fi
