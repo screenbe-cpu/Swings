@@ -40,10 +40,10 @@ class ImpactAudioProcessor(
         }
 
         val rmsDiff = sqrt(diffSqSum / (count - 1).toDouble())
-        val currentFloor = noiseFloor.coerceAtLeast(80.0)
+        val currentFloor = noiseFloor.coerceAtLeast(180.0)
         val crestRatio = diffPeak.toDouble() / currentFloor
-        val levelFactor = (diffPeak.toDouble() / 24_000.0).coerceIn(0.0, 1.0)
-        val score = ((crestRatio - 2.0) * 8.0 * (0.4 + 0.6 * levelFactor))
+        val levelFactor = (diffPeak.toDouble() / 20_000.0).coerceIn(0.0, 1.0)
+        val score = ((crestRatio - 2.0) * 6.0 * (0.15 + 0.85 * levelFactor))
             .toFloat()
             .coerceIn(0f, 100f)
 

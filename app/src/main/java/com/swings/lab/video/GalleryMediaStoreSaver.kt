@@ -41,11 +41,12 @@ object GalleryMediaStoreSaver {
                 var muxer: MediaMuxer? = null
                 var muxerStarted = false
                 try {
-                    muxer = MediaMuxer(pfd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).apply {
+                    val localMuxer = MediaMuxer(pfd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).apply {
                         setOrientationHint(orientationDegrees)
                     }
-                    val trackIndex = muxer.addTrack(outputFormat)
-                    muxer.start()
+                    muxer = localMuxer
+                    val trackIndex = localMuxer.addTrack(outputFormat)
+                    localMuxer.start()
                     muxerStarted = true
 
                     val bufferInfo = MediaCodec.BufferInfo()
@@ -58,7 +59,7 @@ object GalleryMediaStoreSaver {
                             scaledPtsUs[i],
                             if (pkt.isKeyFrame) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
                         )
-                        muxer.writeSampleData(trackIndex, byteBuffer, bufferInfo)
+                        localMuxer.writeSampleData(trackIndex, byteBuffer, bufferInfo)
                     }
                 } finally {
                     // Must stop and release muxer BEFORE ParcelFileDescriptor closes so MP4 moov atom is flushed

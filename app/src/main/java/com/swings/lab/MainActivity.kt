@@ -476,7 +476,7 @@ class MainActivity : AppCompatActivity() {
 
         val bmp = Bitmap.createBitmap(COPY_WIDTH, COPY_HEIGHT, Bitmap.Config.ARGB_8888)
         val copied = withTimeoutOrNull(250L) {
-            suspendCancellableCoroutine { cont ->
+            suspendCancellableCoroutine<Boolean> { cont ->
                 try {
                     PixelCopy.request(
                         binding.surfacePreview,
