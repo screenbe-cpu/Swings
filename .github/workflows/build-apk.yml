@@ -54,9 +54,16 @@ jobs:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk SwingsLab-debug.apk
+          VERSION_NAME="v0.2.${GITHUB_RUN_NUMBER}"
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          KST_TIME=$(TZ=Asia/Seoul date +"%Y-%m-%d %H:%M KST")
+          SUMMARY=$(printf '%s' "${COMMIT_MSG:-Swings Lab build}" | head -n 1)
+          REL_TITLE="Swings Lab ${VERSION_NAME} (${SHORT_SHA})"
+          REL_NOTES=$(printf "### 최신 테스트 빌드 정보\n- **버전**: \`%s\` (versionCode: \`%s\`)\n- **커밋**: \`%s\`\n- **빌드 시각**: %s\n- **변경 요약**: %s\n\n아래 **\`SwingsLab-debug.apk\`** 파일을 눌러 갤럭시에 바로 설치하세요." "$VERSION_NAME" "$GITHUB_RUN_NUMBER" "$SHORT_SHA" "$KST_TIME" "$SUMMARY")
           python3 -c "import json, os, datetime; run_num=int(os.environ.get('GITHUB_RUN_NUMBER','1')); sha=os.environ.get('GITHUB_SHA','')[:7] or 'local'; msg=(os.environ.get('COMMIT_MSG') or 'Swings Lab build').strip().splitlines()[0]; open('version.json','w',encoding='utf-8').write(json.dumps({'versionCode':run_num,'versionName':f'0.2.{run_num}','commit':sha,'builtAt':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),'apkUrl':'https://github.com/screenbe-cpu/Swings/releases/latest/download/SwingsLab-debug.apk','notes':msg},ensure_ascii=False,indent=2))"
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest SwingsLab-debug.apk version.json --clobber
+            gh release edit latest --title "$REL_TITLE" --notes "$REL_NOTES"
           else
-            gh release create latest SwingsLab-debug.apk version.json --target main --title "Swings Lab 테스트 APK (최신)" --notes "SwingsLab-debug.apk를 눌러 갤럭시에 바로 설치하세요."
+            gh release create latest SwingsLab-debug.apk version.json --target main --title "$REL_TITLE" --notes "$REL_NOTES"
           fi
