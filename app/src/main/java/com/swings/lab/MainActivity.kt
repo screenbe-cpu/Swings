@@ -151,6 +151,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupUiListeners()
+        binding.btnDiagnostics.text = "${getString(R.string.btn_diagnostics)} ${BuildConfig.VERSION_NAME}"
         updateShutterButtonsUi()
         updateIsoButtonUi()
         updateScreenWakeUi()

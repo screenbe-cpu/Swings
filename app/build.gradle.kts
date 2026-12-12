@@ -25,6 +25,18 @@ android {
         )
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val customKeystore = rootProject.file(".keystore/swings-debug.keystore")
+            if (customKeystore.exists()) {
+                storeFile = customKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

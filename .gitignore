@@ -25,6 +25,7 @@ captures/
 .cxx/
 
 # Keystore & secrets
+.keystore/
 *.jks
 *.keystore
 google-services.json

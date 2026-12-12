@@ -26,14 +26,27 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Ensure Android directory exists
-        run: mkdir -p ~/.android
-
-      - name: Cache debug keystore for consistent in-app update signing
+      - name: Cache persistent debug keystore for consistent in-app update signing
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: android-debug-keystore-v1
+          path: .keystore/swings-debug.keystore
+          key: swings-debug-keystore-v2
+
+      - name: Ensure persistent debug keystore exists
+        run: |
+          mkdir -p .keystore
+          if [ ! -f .keystore/swings-debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore .keystore/swings-debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=SwingsLab Debug,O=SwingsLab,C=KR"
+          fi
+          keytool -list -v -keystore .keystore/swings-debug.keystore -storepass android | grep -E "Alias|SHA256"
 
       - name: Run Unit Tests
         run: gradle testDebugUnitTest --stacktrace
