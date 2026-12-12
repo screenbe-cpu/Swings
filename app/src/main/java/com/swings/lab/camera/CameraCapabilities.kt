@@ -18,16 +18,18 @@ data class CaptureMode(
     val isHighSpeed: Boolean
 ) {
     val label: String
-        get() {
-            val resTag = when {
-                width >= 3840 -> "4K"
-                height == 1080 || width == 1920 -> "1080p"
-                height == 720 || width == 1280 -> "720p"
-                else -> "${width}x${height}"
-            }
-            val hsTag = if (isHighSpeed) " (HS)" else ""
-            return "$resTag ${targetFps}fps$hsTag"
+        get() = displayLabel("HS")
+
+    fun displayLabel(highSpeedTag: String): String {
+        val resTag = when {
+            width >= 3840 -> "4K"
+            height == 1080 || width == 1920 -> "1080p"
+            height == 720 || width == 1280 -> "720p"
+            else -> "${width}x${height}"
         }
+        val hsTag = if (isHighSpeed) " ($highSpeedTag)" else ""
+        return "$resTag ${targetFps}fps$hsTag"
+    }
 }
 
 enum class ShutterPreset(val label: String, val exposureNs: Long?) {

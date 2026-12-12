@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Swings Lab</string>
+    <string name="btn_diagnostics">Diagnostics</string>
+    <string name="btn_auto_on">Auto ON</string>
+    <string name="btn_auto_off">Auto OFF</string>
+    <string name="btn_manual_save">Save 5s</string>
+    <string name="label_slow_mo">Slow-Mo</string>
+    <string name="label_shutter">Shutter</string>
+    <string name="label_motion">Motion</string>
+    <string name="label_audio">Audio</string>
+    <string name="diagnostics_title">Camera High-Speed Diagnostics</string>
+    <string name="btn_copy">Copy</string>
+    <string name="btn_close">Close</string>
+    <string name="permission_required">Camera and microphone permissions are required.</string>
+
+    <string name="mode_placeholder">Mode</string>
+    <string name="mode_no_cam">No Cam</string>
+    <string name="mode_picker_title">Select Capture Mode</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="shutter_auto">Auto</string>
+    <string name="iso_auto_match">Auto-Match</string>
+    <string name="iso_button_format">ISO: %1$s</string>
+    <string name="telemetry_placeholder">-- fps | AE</string>
+    <string name="telemetry_format">%1$s (%2$s) | %3$s | ISO %4$d [%5$s]</string>
+    <string name="fps_format">%1$dfps</string>
+    <string name="fps_unknown">--fps</string>
+    <string name="tag_high_speed">HS</string>
+    <string name="tag_standard">STD</string>
+    <string name="tag_manual_ae">M</string>
+    <string name="tag_auto_ae">AE</string>
+
+    <string name="status_idle">IDLE · Waiting for Address</string>
+    <string name="status_ready">READY · Ready for Swing</string>
+    <string name="status_swing">SWING · Motion Detected!</string>
+    <string name="status_cooldown">COOLDOWN · Processing</string>
+    <string name="status_manual_mode">Manual Mode (Auto OFF)</string>
+    <string name="status_shot_detected">Real Shot! Saving...</string>
+    <string name="status_practice_detected">Practice Swing! Saving...</string>
+    <string name="clip_counts_format">Shot %1$d | Prac %2$d</string>
+
+    <string name="toast_no_back_camera">No back camera found.</string>
+    <string name="toast_pipeline_failed">Pipeline start failed: %1$s</string>
+    <string name="toast_manual_save_queued">Manual save queued: saving in 2s</string>
+    <string name="toast_clip_saved">Saved: %1$s (%2$s)</string>
+    <string name="toast_report_copied">Diagnostics report copied to clipboard.</string>
+    <string name="speed_slow_format">Slow-Mo %1$.1fs</string>
+    <string name="speed_normal_format">1x %1$.1fs</string>
+</resources>

@@ -13,4 +13,37 @@
     <string name="btn_copy">리포트 복사</string>
     <string name="btn_close">닫기</string>
     <string name="permission_required">카메라와 마이크 권한이 필요합니다.</string>
+
+    <string name="mode_placeholder">모드</string>
+    <string name="mode_no_cam">카메라 없음</string>
+    <string name="mode_picker_title">촬영 모드 선택</string>
+    <string name="btn_cancel">취소</string>
+    <string name="shutter_auto">자동</string>
+    <string name="iso_auto_match">자동맞춤</string>
+    <string name="iso_button_format">ISO: %1$s</string>
+    <string name="telemetry_placeholder">-- fps | 자동노출</string>
+    <string name="telemetry_format">%1$s (%2$s) | %3$s | ISO %4$d [%5$s]</string>
+    <string name="fps_format">%1$dfps</string>
+    <string name="fps_unknown">--fps</string>
+    <string name="tag_high_speed">고속</string>
+    <string name="tag_standard">일반</string>
+    <string name="tag_manual_ae">수동</string>
+    <string name="tag_auto_ae">자동</string>
+
+    <string name="status_idle">대기 · 어드레스 확인중</string>
+    <string name="status_ready">준비 · 스윙 대기중</string>
+    <string name="status_swing">감지 · 스윙 진행중!</string>
+    <string name="status_cooldown">처리 · 클립 저장 대기</string>
+    <string name="status_manual_mode">수동 모드 (자동감지 OFF)</string>
+    <string name="status_shot_detected">본스윙 감지! 저장 중...</string>
+    <string name="status_practice_detected">빈스윙 감지! 저장 중...</string>
+    <string name="clip_counts_format">본 %1$d | 빈 %2$d</string>
+
+    <string name="toast_no_back_camera">후면 카메라를 찾을 수 없습니다.</string>
+    <string name="toast_pipeline_failed">파이프라인 시작 실패: %1$s</string>
+    <string name="toast_manual_save_queued">수동 저장 예약: 2초 후 갤러리에 저장됩니다</string>
+    <string name="toast_clip_saved">저장 완료: %1$s (%2$s)</string>
+    <string name="toast_report_copied">진단 리포트가 클립보드에 복사되었습니다.</string>
+    <string name="speed_slow_format">슬로모션 %1$.1f초</string>
+    <string name="speed_normal_format">1배속 %1$.1f초</string>
 </resources>

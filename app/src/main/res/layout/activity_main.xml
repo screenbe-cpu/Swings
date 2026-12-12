@@ -33,7 +33,7 @@
             style="@style/Widget.SwingsLab.ShutterButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Mode"
+            android:text="@string/mode_placeholder"
             android:textColor="@color/text_primary" />
 
         <TextView
@@ -44,7 +44,7 @@
             android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:fontFamily="monospace"
-            android:text="-- fps | AE"
+            android:text="@string/telemetry_placeholder"
             android:textColor="@color/text_primary"
             android:textSize="11sp" />
 
@@ -68,7 +68,7 @@
         android:paddingTop="6dp"
         android:paddingEnd="16dp"
         android:paddingBottom="6dp"
-        android:text="READY · 대기중"
+        android:text="@string/status_ready"
         android:textColor="@color/accent_green"
         android:textSize="14sp"
         android:textStyle="bold"
@@ -111,7 +111,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
-                android:text="Auto" />
+                android:text="@string/shutter_auto" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnShutter500"
@@ -162,7 +162,7 @@
                 style="@style/Widget.SwingsLab.ShutterButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="ISO: Auto-Match"
+                android:text="@string/iso_auto_match"
                 android:textColor="@color/text_primary" />
 
             <View
@@ -301,7 +301,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:fontFamily="monospace"
-                android:text="본 0 | 빈 0"
+                android:text="@string/clip_counts_format"
                 android:textColor="@color/text_primary"
                 android:textSize="11sp" />
         </LinearLayout>

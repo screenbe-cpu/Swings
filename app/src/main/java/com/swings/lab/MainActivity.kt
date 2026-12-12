@@ -105,6 +105,7 @@ class MainActivity : AppCompatActivity() {
 
         setupUiListeners()
         updateShutterButtonsUi()
+        updateIsoButtonUi()
         updateAutoToggleUi()
         updateCountsUi()
 
@@ -163,7 +164,8 @@ class MainActivity : AppCompatActivity() {
             primaryCamera = report.primaryCamera
             availableModes = report.primaryCamera?.selectableModes.orEmpty()
             selectedMode = availableModes.firstOrNull()
-            binding.btnCaptureMode.text = selectedMode?.label ?: "No Cam"
+            binding.btnCaptureMode.text = selectedMode?.displayLabel(getString(R.string.tag_high_speed))
+                ?: getString(R.string.mode_no_cam)
         }
         startPipelineIfReady()
     }
@@ -172,7 +174,7 @@ class MainActivity : AppCompatActivity() {
         if (isPipelineActive) return
         val surfaceTexture = binding.texturePreview.surfaceTexture ?: return
         val diag = primaryCamera ?: run {
-            showToast("후면 카메라를 찾을 수 없습니다.")
+            showToast(getString(R.string.toast_no_back_camera))
             return
         }
         val mode = selectedMode ?: return
@@ -200,7 +202,7 @@ class MainActivity : AppCompatActivity() {
             startMotionLoop()
         } catch (e: Exception) {
             isPipelineActive = false
-            showToast("파이프라인 시작 실패: ${e.message}")
+            showToast(getString(R.string.toast_pipeline_failed, e.message ?: ""))
         }
     }
 
@@ -218,7 +220,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun restartForMode(newMode: CaptureMode) {
         selectedMode = newMode
-        binding.btnCaptureMode.text = newMode.label
+        binding.btnCaptureMode.text = newMode.displayLabel(getString(R.string.tag_high_speed))
         stopPipeline()
         startPipelineIfReady()
     }
@@ -257,9 +259,9 @@ class MainActivity : AppCompatActivity() {
                                     SwingType.PRACTICE_SWING -> "PRACTICE"
                                 }
                                 val label = if (classified.type == SwingType.REAL_SHOT) {
-                                    "본스윙 감지! 저장 중..."
+                                    getString(R.string.status_shot_detected)
                                 } else {
-                                    "빈스윙 감지! 저장 중..."
+                                    getString(R.string.status_practice_detected)
                                 }
                                 binding.tvSwingStatus.text = label
                                 binding.tvSwingStatus.setTextColor(
@@ -286,10 +288,11 @@ class MainActivity : AppCompatActivity() {
     private fun setupUiListeners() {
         binding.btnCaptureMode.setOnClickListener {
             if (availableModes.isEmpty()) return@setOnClickListener
-            val labels = availableModes.map { it.label }.toTypedArray()
+            val hsTag = getString(R.string.tag_high_speed)
+            val labels = availableModes.map { it.displayLabel(hsTag) }.toTypedArray()
             val checked = availableModes.indexOf(selectedMode).coerceAtLeast(0)
             AlertDialog.Builder(this)
-                .setTitle("촬영 모드 선택")
+                .setTitle(getString(R.string.mode_picker_title))
                 .setSingleChoiceItems(labels, checked) { dialog, which ->
                     dialog.dismiss()
                     val picked = availableModes[which]
@@ -297,7 +300,7 @@ class MainActivity : AppCompatActivity() {
                         restartForMode(picked)
                     }
                 }
-                .setNegativeButton("취소", null)
+                .setNegativeButton(getString(R.string.btn_cancel), null)
                 .show()
         }
 
@@ -324,7 +327,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnIsoMode.setOnClickListener {
             selectedIso = selectedIso.next()
-            binding.btnIsoMode.text = "ISO: ${selectedIso.label}"
+            updateIsoButtonUi()
             cameraEngine.updateExposureSettings(selectedShutter, selectedIso)
         }
 
@@ -370,17 +373,28 @@ class MainActivity : AppCompatActivity() {
                 postSeconds = 2.0
             )
             if (file != null) {
-                showToast("수동 저장 예약: 2초 후 갤러리에 저장됩니다")
+                showToast(getString(R.string.toast_manual_save_queued))
             }
         }
     }
 
     private fun renderTelemetry(snapshot: TelemetrySnapshot) {
-        val fpsText = if (snapshot.actualFps > 0.5) "${snapshot.actualFps.roundToInt()}fps" else "--fps"
+        val fpsText = if (snapshot.actualFps > 0.5) {
+            getString(R.string.fps_format, snapshot.actualFps.roundToInt())
+        } else {
+            getString(R.string.fps_unknown)
+        }
         val shutterText = CameraProbeFormatter.formatShutter(snapshot.exposureNs)
-        val hsText = if (snapshot.isHighSpeedActive) "HS" else "STD"
-        val aeText = if (snapshot.isManualShutter) "M" else "AE"
-        binding.tvTelemetry.text = "$fpsText ($hsText) | $shutterText | ISO ${snapshot.iso} [$aeText]"
+        val hsText = getString(if (snapshot.isHighSpeedActive) R.string.tag_high_speed else R.string.tag_standard)
+        val aeText = getString(if (snapshot.isManualShutter) R.string.tag_manual_ae else R.string.tag_auto_ae)
+        binding.tvTelemetry.text = getString(
+            R.string.telemetry_format,
+            fpsText,
+            hsText,
+            shutterText,
+            snapshot.iso,
+            aeText
+        )
     }
 
     private fun renderMotionUi(energy: Float, state: SwingMotionState) {
@@ -389,26 +403,26 @@ class MainActivity : AppCompatActivity() {
         binding.tvMotionValue.text = "$intEnergy / ${motionThreshold.roundToInt()}"
 
         if (!autoDetectEnabled) {
-            binding.tvSwingStatus.text = "수동 모드 (자동감지 OFF)"
+            binding.tvSwingStatus.text = getString(R.string.status_manual_mode)
             binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
             return
         }
 
         when (state) {
             SwingMotionState.IDLE -> {
-                binding.tvSwingStatus.text = "IDLE · 어드레스 대기"
+                binding.tvSwingStatus.text = getString(R.string.status_idle)
                 binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
             }
             SwingMotionState.READY -> {
-                binding.tvSwingStatus.text = "READY · 스윙 대기중"
+                binding.tvSwingStatus.text = getString(R.string.status_ready)
                 binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
             }
             SwingMotionState.SWING_IN_PROGRESS -> {
-                binding.tvSwingStatus.text = "SWING · 스윙 감지!"
+                binding.tvSwingStatus.text = getString(R.string.status_swing)
                 binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_amber))
             }
             SwingMotionState.COOLDOWN -> {
-                binding.tvSwingStatus.text = "COOLDOWN · 저장 처리중"
+                binding.tvSwingStatus.text = getString(R.string.status_cooldown)
                 binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_cyan))
             }
         }
@@ -426,8 +440,21 @@ class MainActivity : AppCompatActivity() {
             "PRACTICE" -> practiceCount++
         }
         updateCountsUi()
-        val speedLabel = if (result.slowFactor > 1.1) "슬로모션 ${String.format("%.1f", result.durationSec)}s" else "1x ${String.format("%.1f", result.durationSec)}s"
-        showToast("저장 완료: ${result.fileName} ($speedLabel)")
+        val speedLabel = if (result.slowFactor > 1.1) {
+            getString(R.string.speed_slow_format, result.durationSec)
+        } else {
+            getString(R.string.speed_normal_format, result.durationSec)
+        }
+        showToast(getString(R.string.toast_clip_saved, result.fileName, speedLabel))
+    }
+
+    private fun updateIsoButtonUi() {
+        val isoLabel = if (selectedIso == IsoPreset.AUTO_MATCH) {
+            getString(R.string.iso_auto_match)
+        } else {
+            selectedIso.label
+        }
+        binding.btnIsoMode.text = getString(R.string.iso_button_format, isoLabel)
     }
 
     private fun updateShutterButtonsUi() {
@@ -460,7 +487,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateCountsUi() {
-        binding.tvClipCounts.text = "본 $shotCount | 빈 $practiceCount"
+        binding.tvClipCounts.text = getString(R.string.clip_counts_format, shotCount, practiceCount)
     }
 
     private fun applyPreviewTransform(viewWidth: Int, viewHeight: Int, mode: CaptureMode) {

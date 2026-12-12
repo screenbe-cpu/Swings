@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import com.swings.lab.R
 import com.swings.lab.databinding.DialogDiagnosticsBinding
 
 class DiagnosticsBottomSheet : BottomSheetDialogFragment() {
@@ -45,7 +46,7 @@ class DiagnosticsBottomSheet : BottomSheetDialogFragment() {
         binding.btnCopyReport.setOnClickListener {
             val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("SwingsLabCameraReport", reportText))
-            Toast.makeText(requireContext(), "진단 리포트가 클립보드에 복사되었습니다.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), getString(R.string.toast_report_copied), Toast.LENGTH_SHORT).show()
         }
 
         binding.btnCloseDialog.setOnClickListener {
