@@ -21,6 +21,20 @@
             android:layout_gravity="center" />
     </FrameLayout>
 
+    <!-- Visual ROI Detection Guide -->
+    <View
+        android:id="@+id/viewRoiGuide"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@drawable/bg_roi_guide"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/bottomPanel"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintHeight_percent="0.58"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/topHud"
+        app:layout_constraintWidth_percent="0.72" />
+
     <!-- Top HUD -->
     <LinearLayout
         android:id="@+id/topHud"
@@ -166,7 +180,7 @@
                 android:text="1/4k" />
         </LinearLayout>
 
-        <!-- ISO & Slow-Mo switch row -->
+        <!-- ISO, Wake Timer & Slow-Mo switch row -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -179,8 +193,17 @@
                 style="@style/Widget.SwingsLab.ShutterButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
                 android:text="@string/iso_auto_match"
                 android:textColor="@color/text_primary" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnScreenWake"
+                style="@style/Widget.SwingsLab.ShutterButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/wake_mode_10m"
+                android:textColor="@color/accent_cyan" />
 
             <View
                 android:layout_width="0dp"
@@ -224,11 +247,11 @@
 
             <TextView
                 android:id="@+id/tvMotionValue"
-                android:layout_width="64dp"
+                android:layout_width="112dp"
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
                 android:gravity="end"
-                android:text="0 / 18"
+                android:text="0 / 15"
                 android:textColor="@color/text_primary"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -238,7 +261,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:max="60"
-            android:progress="18" />
+            android:progress="15" />
 
         <!-- Audio Impact Meter & Threshold -->
         <LinearLayout
@@ -305,6 +328,7 @@
                 android:id="@+id/btnManualSave"
                 android:layout_width="0dp"
                 android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:backgroundTint="@color/accent_red"
                 android:text="@string/btn_manual_save"
@@ -312,14 +336,13 @@
                 android:textSize="12sp"
                 app:cornerRadius="10dp" />
 
-            <TextView
-                android:id="@+id/tvClipCounts"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnOpenClips"
+                style="@style/Widget.SwingsLab.ShutterButton"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:fontFamily="monospace"
-                android:text="@string/clip_counts_format"
-                android:textColor="@color/text_primary"
+                android:layout_height="44dp"
+                android:text="@string/btn_open_clips_default"
+                android:textColor="@color/accent_cyan"
                 android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>

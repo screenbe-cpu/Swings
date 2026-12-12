@@ -39,11 +39,20 @@ class MotionAnalyzerTest {
     }
 
     @Test
-    fun `computeFrameDiffScore returns 0 for identical frames and positive for changed frames`() {
-        val a = ByteArray(100) { 50 }
-        val b = ByteArray(100) { 50 }
-        val c = ByteArray(100) { 90 }
+    fun `computeFrameDiffScore returns 0 for identical frames and detects distant golfer over sensor noise`() {
+        val a = ByteArray(1000) { 50 }
+        val b = ByteArray(1000) { 50 }
         assertEquals(0f, MotionAnalyzer.computeFrameDiffScore(a, b), 0.001f)
-        assertTrue(MotionAnalyzer.computeFrameDiffScore(a, c) > 50f)
+
+        // 1% mild sensor noise (diff = 15) stays well below stillThreshold (6f)
+        val noise = ByteArray(1000) { 50 }
+        for (i in 0 until 10) noise[i] = 65
+        assertTrue(MotionAnalyzer.computeFrameDiffScore(a, noise) < 3f)
+
+        // 5% distant golfer + club swing (diff = 35) exceeds swingThreshold (15f)
+        val golfer = ByteArray(1000) { 50 }
+        for (i in 0 until 50) golfer[i] = 85
+        val golferScore = MotionAnalyzer.computeFrameDiffScore(a, golfer)
+        assertTrue("Expected distant golfer score >= 15f, got $golferScore", golferScore >= 15f)
     }
 }

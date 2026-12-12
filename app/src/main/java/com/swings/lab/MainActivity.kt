@@ -1,14 +1,20 @@
 package com.swings.lab
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.SurfaceHolder
 import android.view.View
+import android.view.WindowManager
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -34,6 +40,8 @@ import com.swings.lab.detection.SwingClassifier
 import com.swings.lab.detection.SwingMotionState
 import com.swings.lab.detection.SwingType
 import com.swings.lab.ui.DiagnosticsBottomSheet
+import com.swings.lab.ui.ScreenWakeMode
+import com.swings.lab.ui.ScreenWakeTimer
 import com.swings.lab.update.AppUpdater
 import com.swings.lab.update.RemoteVersionInfo
 import com.swings.lab.update.UpdateVersionChecker
@@ -73,11 +81,18 @@ class MainActivity : AppCompatActivity() {
     private var autoDetectEnabled: Boolean = false
     private var armingUntilMs: Long = 0L
 
-    private var motionThreshold: Float = 18f
+    private var motionThreshold: Float = 15f
     private var audioThreshold: Float = 35f
+    private var recentMotionPeak: Float = 0f
+    private var recentMotionPeakUntilMs: Long = 0L
 
     private var shotCount: Int = 0
     private var practiceCount: Int = 0
+
+    private var screenWakeMode: ScreenWakeMode = ScreenWakeMode.MIN_10
+    private var lastActivityMs: Long = System.currentTimeMillis()
+    private var isScreenWakeFlagActive: Boolean = false
+    private var toneGenerator: ToneGenerator? = null
 
     private lateinit var cameraEngine: HighSpeedCameraEngine
     private lateinit var recorder: RingBufferVideoRecorder
@@ -117,6 +132,7 @@ class MainActivity : AppCompatActivity() {
 
         pixelCopyThread = HandlerThread("PixelCopyThread").apply { start() }
         pixelCopyHandler = Handler(pixelCopyThread!!.looper)
+        toneGenerator = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 85) }.getOrNull()
 
         cameraEngine = HighSpeedCameraEngine(
             context = this,
@@ -137,8 +153,10 @@ class MainActivity : AppCompatActivity() {
         setupUiListeners()
         updateShutterButtonsUi()
         updateIsoButtonUi()
+        updateScreenWakeUi()
         updateAutoToggleUi()
         updateCountsUi()
+        refreshScreenWakeFlag()
 
         binding.surfacePreview.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
@@ -173,6 +191,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        lastActivityMs = System.currentTimeMillis()
+        refreshScreenWakeFlag()
         if (hasRequiredPermissions()) {
             initializeProbeAndStart()
         } else if (!hasRequestedPermissions) {
@@ -191,10 +211,18 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         stopPipeline()
         recorder.release()
+        runCatching { toneGenerator?.release() }
+        toneGenerator = null
         pixelCopyThread?.quitSafely()
         pixelCopyThread = null
         pixelCopyHandler = null
         super.onDestroy()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        lastActivityMs = System.currentTimeMillis()
+        refreshScreenWakeFlag()
+        return super.dispatchTouchEvent(ev)
     }
 
     fun checkForUpdates(manual: Boolean) {
@@ -391,11 +419,23 @@ class MainActivity : AppCompatActivity() {
     private fun startMotionLoop() {
         motionLoopJob?.cancel()
         motionLoopJob = lifecycleScope.launch {
+            var tickCount = 0
             while (isActive && isPipelineActive) {
+                tickCount++
+                if (tickCount % 8 == 0) {
+                    refreshScreenWakeFlag()
+                }
+
                 if (!autoDetectEnabled) {
                     prevGrayFrame = null
+                    recentMotionPeak = 0f
                     binding.progressMotion.progress = 0
-                    binding.tvMotionValue.text = "0 / ${motionThreshold.roundToInt()}"
+                    binding.tvMotionValue.text = getString(
+                        R.string.motion_value_peak_format,
+                        0,
+                        motionThreshold.roundToInt(),
+                        0
+                    )
                     binding.tvSwingStatus.text = getString(R.string.status_manual_mode)
                     binding.tvSwingStatus.setTextColor(
                         ContextCompat.getColor(this@MainActivity, R.color.text_secondary)
@@ -412,6 +452,7 @@ class MainActivity : AppCompatActivity() {
                     binding.tvSwingStatus.setTextColor(
                         ContextCompat.getColor(this@MainActivity, R.color.accent_amber)
                     )
+                    updateRoiGuideColor(R.color.accent_amber)
                     delay(125L)
                     continue
                 }
@@ -435,6 +476,9 @@ class MainActivity : AppCompatActivity() {
                         renderMotionUi(energy, update.state)
 
                         if (autoDetectEnabled && update.completedSwing != null) {
+                            lastActivityMs = System.currentTimeMillis()
+                            refreshScreenWakeFlag()
+
                             val classified = SwingClassifier.classify(
                                 motion = update.completedSwing,
                                 recentImpacts = audioRecorder.recentImpactsSnapshot(),
@@ -456,6 +500,17 @@ class MainActivity : AppCompatActivity() {
                                     if (classified.type == SwingType.REAL_SHOT) R.color.accent_green else R.color.accent_cyan
                                 )
                             )
+                            updateRoiGuideColor(
+                                if (classified.type == SwingType.REAL_SHOT) R.color.accent_green else R.color.accent_cyan
+                            )
+                            runCatching {
+                                val tone = if (classified.type == SwingType.REAL_SHOT) {
+                                    ToneGenerator.TONE_PROP_BEEP2
+                                } else {
+                                    ToneGenerator.TONE_PROP_BEEP
+                                }
+                                toneGenerator?.startTone(tone, 180)
+                            }
                             recorder.requestSave(
                                 prefix = prefix,
                                 slowMoEnabled = slowMoEnabled,
@@ -553,6 +608,14 @@ class MainActivity : AppCompatActivity() {
             cameraEngine.updateExposureSettings(selectedShutter, selectedIso)
         }
 
+        binding.btnScreenWake.setOnClickListener {
+            screenWakeMode = screenWakeMode.next()
+            lastActivityMs = System.currentTimeMillis()
+            updateScreenWakeUi()
+            refreshScreenWakeFlag()
+            showToast(getString(R.string.wake_toast_format, binding.btnScreenWake.text))
+        }
+
         binding.switchSlowMo.setOnCheckedChangeListener { _, isChecked ->
             slowMoEnabled = isChecked
         }
@@ -563,7 +626,12 @@ class MainActivity : AppCompatActivity() {
                 if (progress < 5) seekBar?.progress = clamped
                 motionThreshold = clamped.toFloat()
                 motionAnalyzer.swingThreshold = motionThreshold
-                binding.tvMotionValue.text = "${binding.progressMotion.progress} / $clamped"
+                binding.tvMotionValue.text = getString(
+                    R.string.motion_value_peak_format,
+                    binding.progressMotion.progress,
+                    clamped,
+                    recentMotionPeak.roundToInt().coerceIn(0, 100)
+                )
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
@@ -603,6 +671,10 @@ class MainActivity : AppCompatActivity() {
                 showToast(getString(R.string.toast_manual_save_queued))
             }
         }
+
+        binding.btnOpenClips.setOnClickListener {
+            startActivity(Intent(this, ClipReviewActivity::class.java))
+        }
     }
 
     private fun renderTelemetry(snapshot: TelemetrySnapshot) {
@@ -627,9 +699,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderMotionUi(energy: Float, state: SwingMotionState) {
+        val nowMs = System.currentTimeMillis()
+        if (energy >= recentMotionPeak || nowMs >= recentMotionPeakUntilMs) {
+            recentMotionPeak = energy
+            recentMotionPeakUntilMs = nowMs + 4000L
+        }
         val intEnergy = energy.roundToInt().coerceIn(0, 100)
+        val intPeak = recentMotionPeak.roundToInt().coerceIn(0, 100)
         binding.progressMotion.progress = intEnergy
-        binding.tvMotionValue.text = "$intEnergy / ${motionThreshold.roundToInt()}"
+        binding.tvMotionValue.text = getString(
+            R.string.motion_value_peak_format,
+            intEnergy,
+            motionThreshold.roundToInt(),
+            intPeak
+        )
 
         if (!autoDetectEnabled) {
             binding.tvSwingStatus.text = getString(R.string.status_manual_mode)
@@ -641,18 +724,22 @@ class MainActivity : AppCompatActivity() {
             SwingMotionState.IDLE -> {
                 binding.tvSwingStatus.text = getString(R.string.status_idle)
                 binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                updateRoiGuideColor(R.color.text_secondary)
             }
             SwingMotionState.READY -> {
                 binding.tvSwingStatus.text = getString(R.string.status_ready)
                 binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
+                updateRoiGuideColor(R.color.accent_green)
             }
             SwingMotionState.SWING_IN_PROGRESS -> {
                 binding.tvSwingStatus.text = getString(R.string.status_swing)
                 binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_amber))
+                updateRoiGuideColor(R.color.accent_amber)
             }
             SwingMotionState.COOLDOWN -> {
                 binding.tvSwingStatus.text = getString(R.string.status_cooldown)
                 binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_cyan))
+                updateRoiGuideColor(R.color.accent_cyan)
             }
         }
     }
@@ -704,10 +791,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateAutoToggleUi() {
+        binding.viewRoiGuide.visibility = if (autoDetectEnabled) View.VISIBLE else View.GONE
         if (autoDetectEnabled) {
             binding.btnAutoToggle.text = getString(R.string.btn_auto_on)
             binding.btnAutoToggle.backgroundTintList = ContextCompat.getColorStateList(this, R.color.accent_green)
             binding.btnAutoToggle.setTextColor(ContextCompat.getColor(this, R.color.bg_dark))
+            updateRoiGuideColor(R.color.accent_amber)
         } else {
             binding.btnAutoToggle.text = getString(R.string.btn_auto_off)
             binding.btnAutoToggle.backgroundTintList = ContextCompat.getColorStateList(this, R.color.hud_pill)
@@ -715,8 +804,45 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateScreenWakeUi() {
+        val textRes = when (screenWakeMode) {
+            ScreenWakeMode.MIN_10 -> R.string.wake_mode_10m
+            ScreenWakeMode.MIN_30 -> R.string.wake_mode_30m
+            ScreenWakeMode.ALWAYS -> R.string.wake_mode_always
+            ScreenWakeMode.SYSTEM -> R.string.wake_mode_system
+        }
+        binding.btnScreenWake.text = getString(textRes)
+    }
+
+    private fun refreshScreenWakeFlag() {
+        val shouldKeep = ScreenWakeTimer.shouldKeepScreenOn(
+            mode = screenWakeMode,
+            lastActivityMs = lastActivityMs,
+            nowMs = System.currentTimeMillis()
+        )
+        if (shouldKeep && !isScreenWakeFlagActive) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            isScreenWakeFlagActive = true
+        } else if (!shouldKeep && isScreenWakeFlagActive) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            isScreenWakeFlagActive = false
+        }
+    }
+
+    private fun updateRoiGuideColor(colorResId: Int) {
+        val drawable = binding.viewRoiGuide.background?.mutate() as? GradientDrawable ?: return
+        val density = resources.displayMetrics.density
+        val strokePx = (2 * density).roundToInt().coerceAtLeast(2)
+        drawable.setStroke(
+            strokePx,
+            ContextCompat.getColor(this, colorResId),
+            12f * density,
+            8f * density
+        )
+    }
+
     private fun updateCountsUi() {
-        binding.tvClipCounts.text = getString(R.string.clip_counts_format, shotCount, practiceCount)
+        binding.btnOpenClips.text = getString(R.string.btn_open_clips_format, shotCount, practiceCount)
     }
 
     private fun showToast(msg: String) {

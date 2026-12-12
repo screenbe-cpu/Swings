@@ -62,4 +62,27 @@
     <string name="update_install_permission_title">Install Permission Required</string>
     <string name="update_install_permission_msg">Please allow \"Install unknown apps\" for Swings Lab in Settings to enable in-app updates.</string>
     <string name="btn_open_settings">Open Settings</string>
+
+    <string name="wake_mode_10m">Wake 10m</string>
+    <string name="wake_mode_30m">Wake 30m</string>
+    <string name="wake_mode_always">Wake Always</string>
+    <string name="wake_mode_system">System Sleep</string>
+    <string name="wake_toast_format">Screen Keep-On: %1$s</string>
+    <string name="motion_value_peak_format">%1$d / %2$d (Pk %3$d)</string>
+    <string name="btn_open_clips_default">Clips</string>
+    <string name="btn_open_clips_format">Clips (%1$d/%2$d)</string>
+
+    <string name="btn_back">Back</string>
+    <string name="btn_delete">Delete</string>
+    <string name="btn_play">Play</string>
+    <string name="btn_pause">Pause</string>
+    <string name="review_title_empty">No Saved Clips</string>
+    <string name="review_empty_message">No swing clips saved yet.\nUse Auto Detect or Manual Save to record one first.</string>
+    <string name="review_delete_title">Delete Clip</string>
+    <string name="review_delete_message">Delete %1$s?</string>
+    <string name="review_deleted_toast">Clip deleted.</string>
+    <string name="review_delete_failed">Failed to delete clip.</string>
+    <string name="tag_shot_short">Shot</string>
+    <string name="tag_practice_short">Practice</string>
+    <string name="tag_manual_short">Manual</string>
 </resources>

@@ -62,4 +62,27 @@
     <string name="update_install_permission_title">앱 설치 권한 허용 필요</string>
     <string name="update_install_permission_msg">인앱 자동 업데이트를 위해 설정에서 Swings Lab의 \"출처를 알 수 없는 앱 설치\"를 허용해 주세요. 허용 후 다시 업데이트를 누르면 됩니다.</string>
     <string name="btn_open_settings">설정 열기</string>
+
+    <string name="wake_mode_10m">화면 10분</string>
+    <string name="wake_mode_30m">화면 30분</string>
+    <string name="wake_mode_always">화면 계속</string>
+    <string name="wake_mode_system">기기 설정</string>
+    <string name="wake_toast_format">화면 유지 모드: %1$s</string>
+    <string name="motion_value_peak_format">%1$d / %2$d (최대 %3$d)</string>
+    <string name="btn_open_clips_default">영상 보기</string>
+    <string name="btn_open_clips_format">영상 (%1$d/%2$d)</string>
+
+    <string name="btn_back">뒤로</string>
+    <string name="btn_delete">삭제</string>
+    <string name="btn_play">재생</string>
+    <string name="btn_pause">일시정지</string>
+    <string name="review_title_empty">저장된 영상 없음</string>
+    <string name="review_empty_message">아직 저장된 스윙 영상이 없습니다.\n자동감지 또는 수동 저장으로 먼저 촬영해 주세요.</string>
+    <string name="review_delete_title">영상 삭제</string>
+    <string name="review_delete_message">%1$s 파일을 삭제할까요?</string>
+    <string name="review_deleted_toast">영상을 삭제했습니다.</string>
+    <string name="review_delete_failed">영상 삭제에 실패했습니다.</string>
+    <string name="tag_shot_short">본스윙</string>
+    <string name="tag_practice_short">빈스윙</string>
+    <string name="tag_manual_short">수동</string>
 </resources>

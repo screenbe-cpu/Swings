@@ -1,6 +1,7 @@
 package com.swings.lab.detection
 
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 enum class SwingMotionState {
     IDLE,
@@ -23,10 +24,10 @@ data class MotionUpdate(
 )
 
 class MotionAnalyzer(
-    var swingThreshold: Float = 18f,
-    var stillThreshold: Float = 4.5f,
-    private val stillDurationMs: Long = 800L,
-    private val minSwingDurationMs: Long = 250L,
+    var swingThreshold: Float = 15f,
+    var stillThreshold: Float = 6.0f,
+    private val stillDurationMs: Long = 700L,
+    private val minSwingDurationMs: Long = 220L,
     private val maxSwingDurationMs: Long = 2800L,
     private val quietExitMs: Long = 220L,
     private val cooldownMs: Long = 3000L
@@ -126,24 +127,33 @@ class MotionAnalyzer(
     }
 
     companion object {
+        private const val PIXEL_NOISE_GATE = 10
+
         fun computeFrameDiffScore(prevGray: ByteArray, currGray: ByteArray): Float {
             if (prevGray.isEmpty() || prevGray.size != currGray.size) return 0f
-            var sum = 0L
+            var activeCount = 0
+            var activeExcessSum = 0L
             for (i in prevGray.indices) {
                 val p = prevGray[i].toInt() and 0xFF
                 val c = currGray[i].toInt() and 0xFF
-                sum += abs(c - p)
+                val diff = abs(c - p)
+                if (diff > PIXEL_NOISE_GATE) {
+                    activeCount++
+                    activeExcessSum += (diff - PIXEL_NOISE_GATE)
+                }
             }
-            val meanDiff = sum.toFloat() / prevGray.size.toFloat()
-            return (meanDiff * 2.5f).coerceIn(0f, 100f)
+            if (activeCount == 0) return 0f
+            val activeRatio = activeCount.toDouble() / prevGray.size.toDouble()
+            val avgActiveExcess = activeExcessSum.toDouble() / activeCount.toDouble()
+            return (sqrt(activeRatio) * avgActiveExcess * 3.2).toFloat().coerceIn(0f, 100f)
         }
 
         fun extractCenterGrayscale(pixels: IntArray, width: Int, height: Int): ByteArray {
             if (width <= 0 || height <= 0 || pixels.size < width * height) return ByteArray(0)
-            val xStart = (width * 0.20f).toInt()
-            val xEnd = (width * 0.80f).toInt()
-            val yStart = (height * 0.15f).toInt()
-            val yEnd = (height * 0.85f).toInt()
+            val xStart = (width * 0.15f).toInt()
+            val xEnd = (width * 0.85f).toInt()
+            val yStart = (height * 0.10f).toInt()
+            val yEnd = (height * 0.90f).toInt()
 
             val roiW = (xEnd - xStart).coerceAtLeast(1)
             val roiH = (yEnd - yStart).coerceAtLeast(1)
