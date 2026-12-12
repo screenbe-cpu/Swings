@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Swings Lab</string>
+    <string name="btn_diagnostics">진단</string>
+    <string name="btn_auto_on">자동감지 ON</string>
+    <string name="btn_auto_off">자동감지 OFF</string>
+    <string name="btn_manual_save">수동 5초 저장</string>
+    <string name="label_slow_mo">슬로모션 저장</string>
+    <string name="label_shutter">셔터</string>
+    <string name="label_motion">모션</string>
+    <string name="label_audio">타구음</string>
+    <string name="diagnostics_title">카메라 고속촬영 진단 리포트</string>
+    <string name="btn_copy">리포트 복사</string>
+    <string name="btn_close">닫기</string>
+    <string name="permission_required">카메라와 마이크 권한이 필요합니다.</string>
+</resources>
