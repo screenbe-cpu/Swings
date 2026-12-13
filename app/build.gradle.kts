@@ -15,7 +15,7 @@ android {
         minSdk = 29
         targetSdk = 34
         versionCode = ciRunNumber
-        versionName = "0.2.$ciRunNumber"
+        versionName = "0.3.$ciRunNumber"
 
         buildConfigField("String", "BUILD_COMMIT", "\"$ciCommit\"")
         buildConfigField(
@@ -69,6 +69,7 @@ dependencies {
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("com.google.mlkit:pose-detection:18.0.0-beta5")
 
     testImplementation("junit:junit:4.13.2")
 }

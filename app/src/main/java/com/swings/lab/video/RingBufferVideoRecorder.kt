@@ -1,21 +1,28 @@
 package com.swings.lab.video
 
+import android.content.ContentValues
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Log
 import android.view.Surface
 import com.swings.lab.camera.CaptureMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.LinkedBlockingQueue
 
 data class SavedClipResult(
     val fileName: String,
@@ -34,6 +41,7 @@ class RingBufferVideoRecorder(
         private const val TAG = "RingBufferRecorder"
         private const val DEQUEUE_TIMEOUT_US = 5_000L
         private const val MIN_BUFFER_FOR_SAVE_SEC = 0.8
+        private val MANUAL_END_SENTINEL = EncodedPacket(ByteArray(0), -1L, false)
     }
 
     private data class PendingSave(
@@ -66,10 +74,26 @@ class RingBufferVideoRecorder(
     var activeCodecLabel: String = "AVC"
         private set
 
+    @Volatile
+    var isManualRecording: Boolean = false
+        private set
+
+    @Volatile
+    private var manualStartWallMs: Long = 0L
+
+    @Volatile
+    private var manualQueue: LinkedBlockingQueue<EncodedPacket>? = null
+    private var manualWriterJob: Job? = null
+
     private var activeMode: CaptureMode? = null
     private var orientationDegrees: Int = 90
 
     fun bufferDurationSec(): Double = ringBuffer.bufferDurationSec()
+
+    fun manualRecordingDurationSec(): Double {
+        if (!isManualRecording) return 0.0
+        return ((System.currentTimeMillis() - manualStartWallMs) / 1000.0).coerceAtLeast(0.0)
+    }
 
     fun start(mode: CaptureMode, sensorOrientation: Int): Surface {
         stop()
@@ -99,6 +123,53 @@ class RingBufferVideoRecorder(
 
         drainThread = Thread({ drainLoop(encoder) }, "CodecDrainThread").apply { start() }
         return surface
+    }
+
+    fun startManualRecording(slowMoEnabled: Boolean): Boolean {
+        val mode = activeMode ?: return false
+        val format = outputFormat
+        val latestPts = ringBuffer.latestPtsUs()
+        if (!isRunning || isManualRecording || format == null || latestPts <= 0L) {
+            onSaveError("카메라 준비 중입니다. 잠시 후 다시 시도하세요.")
+            return false
+        }
+
+        val slowFactor = if (slowMoEnabled && mode.targetFps > 30) {
+            mode.targetFps / 30.0
+        } else {
+            1.0
+        }
+
+        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val speedTag = if (slowFactor > 1.1) "${mode.targetFps}fps_slow" else "${mode.targetFps}fps"
+        val fileName = "MANUAL_${timestamp}_${speedTag}.mp4"
+
+        val preRoll = ringBuffer.extractClip((latestPts - 400_000L).coerceAtLeast(0L), latestPts)
+        val queue = LinkedBlockingQueue<EncodedPacket>(4096)
+        manualQueue = queue
+        isManualRecording = true
+        manualStartWallMs = System.currentTimeMillis()
+
+        manualWriterJob = ioScope.launch {
+            streamManualClipToGallery(
+                format = format,
+                preRoll = preRoll,
+                queue = queue,
+                fileName = fileName,
+                slowFactor = slowFactor
+            )
+        }
+        return true
+    }
+
+    fun stopManualRecording() {
+        if (!isManualRecording) return
+        isManualRecording = false
+        val q = manualQueue ?: return
+        if (!q.offer(MANUAL_END_SENTINEL)) {
+            q.clear()
+            q.offer(MANUAL_END_SENTINEL)
+        }
     }
 
     fun requestSave(
@@ -141,6 +212,7 @@ class RingBufferVideoRecorder(
     }
 
     fun stop() {
+        stopManualRecording()
         isRunning = false
         synchronized(pendingLock) {
             pendingSaves.clear()
@@ -177,6 +249,115 @@ class RingBufferVideoRecorder(
     fun release() {
         stop()
         ioScope.cancel()
+    }
+
+    private fun streamManualClipToGallery(
+        format: MediaFormat,
+        preRoll: List<EncodedPacket>,
+        queue: LinkedBlockingQueue<EncodedPacket>,
+        fileName: String,
+        slowFactor: Double
+    ) {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/SwingsTest")
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        val collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val itemUri = resolver.insert(collection, values)
+        if (itemUri == null) {
+            manualQueue = null
+            onSaveError("갤러리 파일 생성 실패")
+            return
+        }
+
+        var writtenCount = 0
+        var lastScaledPts = 0L
+        var baseOrigPts = -1L
+        var lastOrigPts = Long.MIN_VALUE
+
+        try {
+            resolver.openFileDescriptor(itemUri, "rw")?.use { pfd ->
+                var muxer: MediaMuxer? = null
+                var muxerStarted = false
+                try {
+                    val localMuxer = MediaMuxer(pfd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).apply {
+                        setOrientationHint(orientationDegrees)
+                    }
+                    muxer = localMuxer
+                    val trackIndex = localMuxer.addTrack(format)
+                    localMuxer.start()
+                    muxerStarted = true
+
+                    val bufferInfo = MediaCodec.BufferInfo()
+                    fun writePacket(pkt: EncodedPacket) {
+                        if (pkt.ptsUs <= lastOrigPts) return
+                        if (writtenCount == 0) {
+                            if (!pkt.isKeyFrame) return
+                            baseOrigPts = pkt.ptsUs
+                        }
+                        val rawDelta = (pkt.ptsUs - baseOrigPts).coerceAtLeast(0L)
+                        val scaled = (rawDelta * slowFactor).toLong()
+                        val monoPts = if (writtenCount == 0) 0L else maxOf(scaled, lastScaledPts + 1L)
+
+                        val buf = ByteBuffer.wrap(pkt.data)
+                        bufferInfo.set(
+                            0,
+                            pkt.data.size,
+                            monoPts,
+                            if (pkt.isKeyFrame) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                        )
+                        localMuxer.writeSampleData(trackIndex, buf, bufferInfo)
+                        lastOrigPts = pkt.ptsUs
+                        lastScaledPts = monoPts
+                        writtenCount++
+                    }
+
+                    for (pkt in preRoll) {
+                        writePacket(pkt)
+                    }
+
+                    while (true) {
+                        val pkt = queue.take()
+                        if (pkt.ptsUs < 0L) break
+                        writePacket(pkt)
+                    }
+                } finally {
+                    if (muxerStarted) {
+                        runCatching { muxer?.stop() }
+                    }
+                    runCatching { muxer?.release() }
+                }
+            } ?: throw IllegalStateException("ParcelFileDescriptor open failed")
+
+            if (writtenCount > 0) {
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.Video.Media.IS_PENDING, 0)
+                }
+                resolver.update(itemUri, doneValues, null, null)
+                onClipSaved(
+                    SavedClipResult(
+                        fileName = fileName,
+                        prefix = "MANUAL",
+                        packetCount = writtenCount,
+                        durationSec = lastScaledPts / 1_000_000.0,
+                        slowFactor = slowFactor
+                    )
+                )
+            } else {
+                runCatching { resolver.delete(itemUri, null, null) }
+                onSaveError("수동 녹화 프레임이 부족합니다.")
+            }
+        } catch (t: Throwable) {
+            runCatching { resolver.delete(itemUri, null, null) }
+            Log.e(TAG, "Manual recording failed", t)
+            onSaveError("수동 녹화 저장 오류: ${t.message}")
+        } finally {
+            isManualRecording = false
+            manualQueue = null
+        }
     }
 
     private fun selectBestMimeAndConfigure(mode: CaptureMode, bitrate: Int): Pair<MediaCodec, String> {
@@ -257,13 +438,15 @@ class RingBufferVideoRecorder(
                                 outBuf.get(bytes)
 
                                 val isKey = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
-                                ringBuffer.push(
-                                    EncodedPacket(
-                                        data = bytes,
-                                        ptsUs = bufferInfo.presentationTimeUs,
-                                        isKeyFrame = isKey
-                                    )
+                                val pkt = EncodedPacket(
+                                    data = bytes,
+                                    ptsUs = bufferInfo.presentationTimeUs,
+                                    isKeyFrame = isKey
                                 )
+                                ringBuffer.push(pkt)
+                                if (isManualRecording) {
+                                    manualQueue?.offer(pkt)
+                                }
                                 processReadyPendingSaves(bufferInfo.presentationTimeUs)
                             }
                         }

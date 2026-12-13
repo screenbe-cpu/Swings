@@ -85,4 +85,14 @@
     <string name="tag_shot_short">Shot</string>
     <string name="tag_practice_short">Practice</string>
     <string name="tag_manual_short">Manual</string>
+
+    <string name="status_phone_moving">Phone moving · Hold still</string>
+    <string name="status_no_person">No person · Step into frame</string>
+    <string name="status_tracking_person">Person tracked · Take address</string>
+    <string name="status_address_ready">Address ready · Swing now!</string>
+    <string name="btn_manual_start">Start Record</string>
+    <string name="btn_manual_stop_format">Stop %1$02d:%2$02d</string>
+    <string name="toast_manual_rec_started">Manual slow-mo recording started</string>
+    <string name="toast_manual_rec_stopping">Stopping · Saving to gallery...</string>
+    <string name="label_swing_speed">Swing</string>
 </resources>

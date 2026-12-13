@@ -1,0 +1,112 @@
+package com.swings.lab.detection
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PoseSwingAnalyzerTest {
+
+    private fun makePose(
+        timestampMs: Long,
+        relWristX: Float,
+        relWristY: Float,
+        camOffsetX: Float = 0f,
+        camOffsetY: Float = 0f
+    ): PoseFrame {
+        val torso = 0.16f // Distant 3.5m golfer
+        val sx = 0.50f + camOffsetX
+        val sy = 0.35f + camOffsetY
+        val hx = sx
+        val hy = sy + torso
+        val wx = sx + relWristX * torso
+        val wy = sy + relWristY * torso
+
+        return PoseFrame(
+            timestampMs = timestampMs,
+            leftShoulder = PosePoint(sx - 0.04f, sy, 0.95f),
+            rightShoulder = PosePoint(sx + 0.04f, sy, 0.95f),
+            leftHip = PosePoint(hx - 0.03f, hy, 0.95f),
+            rightHip = PosePoint(hx + 0.03f, hy, 0.95f),
+            leftWrist = PosePoint(wx, wy, 0.95f),
+            rightWrist = PosePoint(wx + 0.01f, wy, 0.95f)
+        )
+    }
+
+    @Test
+    fun `empty frame sequence stays NO_PERSON`() {
+        val analyzer = PoseSwingAnalyzer()
+        repeat(5) { idx ->
+            val upd = analyzer.update(null)
+            assertFalse(upd.hasPerson)
+            assertNull(upd.completedSwing)
+        }
+        assertEquals(PoseSwingState.NO_PERSON, analyzer.state)
+    }
+
+    @Test
+    fun `rejects small waggle despite address hold`() {
+        val analyzer = PoseSwingAnalyzer()
+        var t = 0L
+        repeat(8) {
+            analyzer.update(makePose(t, 0f, 0.90f))
+            t += 100L
+        }
+        assertEquals(PoseSwingState.ADDRESS_READY, analyzer.state)
+
+        // Small waggle (excursion < 0.70 torso)
+        val waggle = listOf(-0.20f to 0.85f, -0.30f to 0.82f, -0.10f to 0.88f, 0.0f to 0.90f)
+        for ((wx, wy) in waggle) {
+            assertNull(analyzer.update(makePose(t, wx, wy)).completedSwing)
+            t += 100L
+        }
+        repeat(4) {
+            assertNull(analyzer.update(makePose(t, 0f, 0.90f)).completedSwing)
+            t += 100L
+        }
+    }
+
+    @Test
+    fun `detects full distant golf swing even with mild camera tremor`() {
+        val analyzer = PoseSwingAnalyzer()
+        var t = 0L
+
+        // Address with +-0.02 camera jitter (handheld tremor) -> normalized torso coordinates cancel it out
+        val jitter = floatArrayOf(-0.02f, 0.015f, -0.01f, 0.02f, -0.015f, 0.01f, 0f, -0.01f)
+        for (j in jitter) {
+            analyzer.update(makePose(t, 0f, 0.90f, camOffsetX = j, camOffsetY = j * 0.5f))
+            t += 100L
+        }
+        assertEquals(PoseSwingState.ADDRESS_READY, analyzer.state)
+
+        // Full golf swing path: Address -> Backswing Top -> Impact -> Finish
+        val swingPath = listOf(
+            -0.35f to 0.65f,
+            -0.65f to 0.15f,
+            -0.80f to -0.35f, // Top
+            -0.45f to 0.35f,  // Downswing
+            0.15f to 0.80f,   // Impact
+            0.65f to 0.10f,
+            0.85f to -0.30f   // Finish
+        )
+        var detected: PoseSwingEvent? = null
+        for ((wx, wy) in swingPath) {
+            val upd = analyzer.update(makePose(t, wx, wy))
+            if (upd.completedSwing != null) detected = upd.completedSwing
+            t += 80L
+        }
+
+        // Hold finish for 350ms
+        repeat(4) {
+            val upd = analyzer.update(makePose(t, 0.85f, -0.30f))
+            if (upd.completedSwing != null) detected = upd.completedSwing
+            t += 100L
+        }
+
+        assertNotNull("Expected full golf swing to be detected", detected)
+        assertTrue(detected!!.peakHandSpeed >= 3.2f)
+        assertTrue(detected!!.maxExcursion >= 0.70f)
+    }
+}

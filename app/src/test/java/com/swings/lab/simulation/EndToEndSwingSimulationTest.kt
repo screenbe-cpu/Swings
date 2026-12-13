@@ -3,12 +3,19 @@ package com.swings.lab.simulation
 import com.swings.lab.detection.AudioImpactEvent
 import com.swings.lab.detection.ImpactAudioProcessor
 import com.swings.lab.detection.MotionAnalyzer
+import com.swings.lab.detection.PoseFrame
+import com.swings.lab.detection.PosePoint
+import com.swings.lab.detection.PoseSwingAnalyzer
+import com.swings.lab.detection.PoseSwingState
+import com.swings.lab.detection.StabilityGate
 import com.swings.lab.detection.SwingClassifier
+import com.swings.lab.detection.SwingMotionEvent
 import com.swings.lab.detection.SwingMotionState
 import com.swings.lab.detection.SwingType
 import com.swings.lab.video.CircularEncoderBuffer
 import com.swings.lab.video.EncodedPacket
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -176,5 +183,86 @@ class EndToEndSwingSimulationTest {
             val duringCooldown = analyzer.update(35f, t)
             assertNull(duringCooldown.completedSwing)
         }
+    }
+
+    @Test
+    fun `v03 pipeline rejects handheld pickup and classifies stable pose real shot with smart trim`() {
+        val gate = StabilityGate()
+        val poseAnalyzer = PoseSwingAnalyzer()
+        val audio = ImpactAudioProcessor()
+        val impacts = mutableListOf<AudioImpactEvent>()
+
+        // 1. User walks with phone in hand -> gate blocks auto-detection
+        assertFalse(gate.update(0.75f, 0L).isStable)
+        assertFalse(gate.update(0.55f, 400L).isStable)
+
+        // 2. User rests phone on golf bag -> settles after 900ms
+        assertFalse(gate.update(0.05f, 1000L).isStable)
+        assertTrue(gate.update(0.04f, 1950L).isStable)
+
+        // 3. Golfer takes address 3.5m away (torso = 0.16)
+        fun frame(t: Long, rx: Float, ry: Float): PoseFrame {
+            val sx = 0.50f
+            val sy = 0.35f
+            val torso = 0.16f
+            return PoseFrame(
+                timestampMs = t,
+                leftShoulder = PosePoint(sx - 0.04f, sy, 0.95f),
+                rightShoulder = PosePoint(sx + 0.04f, sy, 0.95f),
+                leftHip = PosePoint(sx - 0.03f, sy + torso, 0.95f),
+                rightHip = PosePoint(sx + 0.03f, sy + torso, 0.95f),
+                leftWrist = PosePoint(sx + rx * torso, sy + ry * torso, 0.95f),
+                rightWrist = PosePoint(sx + rx * torso, sy + ry * torso, 0.95f)
+            )
+        }
+
+        var t = 2000L
+        repeat(8) {
+            poseAnalyzer.update(frame(t, 0f, 0.90f))
+            audio.processChunk(ShortArray(1024) { 20 }, 1024, t).event?.let { impacts.add(it) }
+            t += 100L
+        }
+        assertEquals(PoseSwingState.ADDRESS_READY, poseAnalyzer.state)
+
+        // 4. Full swing + ball impact crack
+        val path = listOf(
+            -0.4f to 0.5f,
+            -0.8f to -0.35f,
+            -0.3f to 0.4f,
+            0.2f to 0.85f,
+            0.8f to -0.25f
+        )
+        var detectedSwing = poseAnalyzer.update(frame(t, 0f, 0.90f)).completedSwing
+        for ((idx, pt) in path.withIndex()) {
+            t += 80L
+            if (idx == 3) {
+                val crack = ShortArray(1024) { 20 }.apply {
+                    this[400] = 22_000
+                    this[401] = -18_000
+                }
+                audio.processChunk(crack, crack.size, t).event?.let { impacts.add(it) }
+            }
+            poseAnalyzer.update(frame(t, pt.first, pt.second)).completedSwing?.let { detectedSwing = it }
+        }
+        repeat(4) {
+            t += 100L
+            poseAnalyzer.update(frame(t, 0.8f, -0.25f)).completedSwing?.let { detectedSwing = it }
+        }
+
+        assertNotNull(detectedSwing)
+        val classified = SwingClassifier.classify(
+            motion = SwingMotionEvent(
+                startMs = detectedSwing!!.startMs,
+                peakMs = detectedSwing!!.peakMs,
+                endMs = detectedSwing!!.endMs,
+                peakEnergy = detectedSwing!!.peakHandSpeed * 12f
+            ),
+            recentImpacts = impacts,
+            audioThreshold = 35f
+        )
+        assertEquals(SwingType.REAL_SHOT, classified.type)
+
+        val smartPreSec = ((t - detectedSwing!!.startMs) / 1000.0 + 0.8).coerceIn(1.8, 4.2)
+        assertTrue("Smart pre-roll should fit swing (~1.8-2.5s), got $smartPreSec", smartPreSec in 1.8..2.6)
     }
 }

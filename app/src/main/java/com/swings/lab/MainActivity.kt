@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Bundle
@@ -34,10 +33,14 @@ import com.swings.lab.camera.IsoPreset
 import com.swings.lab.camera.ShutterPreset
 import com.swings.lab.camera.TelemetrySnapshot
 import com.swings.lab.databinding.ActivityMainBinding
+import com.swings.lab.detection.DeviceStabilityMonitor
 import com.swings.lab.detection.ImpactAudioRecorder
-import com.swings.lab.detection.MotionAnalyzer
+import com.swings.lab.detection.MlKitPoseEstimator
+import com.swings.lab.detection.PoseSwingAnalyzer
+import com.swings.lab.detection.PoseSwingState
+import com.swings.lab.detection.PoseUpdate
 import com.swings.lab.detection.SwingClassifier
-import com.swings.lab.detection.SwingMotionState
+import com.swings.lab.detection.SwingMotionEvent
 import com.swings.lab.detection.SwingType
 import com.swings.lab.ui.DiagnosticsBottomSheet
 import com.swings.lab.ui.ScreenWakeMode
@@ -47,13 +50,11 @@ import com.swings.lab.update.RemoteVersionInfo
 import com.swings.lab.update.UpdateVersionChecker
 import com.swings.lab.video.RingBufferVideoRecorder
 import com.swings.lab.video.SavedClipResult
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlin.math.ceil
@@ -62,8 +63,8 @@ import kotlin.math.roundToInt
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        private const val COPY_WIDTH = 48
-        private const val COPY_HEIGHT = 64
+        private const val COPY_WIDTH = 240
+        private const val COPY_HEIGHT = 320
     }
 
     private lateinit var binding: ActivityMainBinding
@@ -81,10 +82,10 @@ class MainActivity : AppCompatActivity() {
     private var autoDetectEnabled: Boolean = false
     private var armingUntilMs: Long = 0L
 
-    private var motionThreshold: Float = 15f
+    private var speedThresholdScore: Int = 38
     private var audioThreshold: Float = 35f
-    private var recentMotionPeak: Float = 0f
-    private var recentMotionPeakUntilMs: Long = 0L
+    private var recentSpeedPeak: Float = 0f
+    private var recentSpeedPeakUntilMs: Long = 0L
 
     private var shotCount: Int = 0
     private var practiceCount: Int = 0
@@ -97,7 +98,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cameraEngine: HighSpeedCameraEngine
     private lateinit var recorder: RingBufferVideoRecorder
     private lateinit var audioRecorder: ImpactAudioRecorder
-    private val motionAnalyzer = MotionAnalyzer()
+    private lateinit var stabilityMonitor: DeviceStabilityMonitor
+    private lateinit var poseEstimator: MlKitPoseEstimator
+    private val poseAnalyzer = PoseSwingAnalyzer()
 
     private var isSurfaceCreated: Boolean = false
     private var surfaceWidth: Int = 0
@@ -106,8 +109,7 @@ class MainActivity : AppCompatActivity() {
     private var pixelCopyThread: HandlerThread? = null
     private var pixelCopyHandler: Handler? = null
 
-    private var motionLoopJob: Job? = null
-    private var prevGrayFrame: ByteArray? = null
+    private var analysisLoopJob: Job? = null
     private var hasRequestedPermissions: Boolean = false
     private var hasCheckedUpdateOnLaunch: Boolean = false
 
@@ -133,6 +135,8 @@ class MainActivity : AppCompatActivity() {
         pixelCopyThread = HandlerThread("PixelCopyThread").apply { start() }
         pixelCopyHandler = Handler(pixelCopyThread!!.looper)
         toneGenerator = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 85) }.getOrNull()
+        stabilityMonitor = DeviceStabilityMonitor(this)
+        poseEstimator = MlKitPoseEstimator()
 
         cameraEngine = HighSpeedCameraEngine(
             context = this,
@@ -143,7 +147,12 @@ class MainActivity : AppCompatActivity() {
         recorder = RingBufferVideoRecorder(
             context = this,
             onClipSaved = { result -> runOnUiThread { handleClipSaved(result) } },
-            onSaveError = { msg -> runOnUiThread { showToast(msg) } }
+            onSaveError = { msg ->
+                runOnUiThread {
+                    updateManualButtonUi()
+                    showToast(msg)
+                }
+            }
         )
 
         audioRecorder = ImpactAudioRecorder { score ->
@@ -156,6 +165,7 @@ class MainActivity : AppCompatActivity() {
         updateIsoButtonUi()
         updateScreenWakeUi()
         updateAutoToggleUi()
+        updateManualButtonUi()
         updateCountsUi()
         refreshScreenWakeFlag()
 
@@ -194,6 +204,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         lastActivityMs = System.currentTimeMillis()
         refreshScreenWakeFlag()
+        stabilityMonitor.start()
         if (hasRequiredPermissions()) {
             initializeProbeAndStart()
         } else if (!hasRequestedPermissions) {
@@ -205,6 +216,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        stabilityMonitor.stop()
         stopPipeline()
         super.onPause()
     }
@@ -212,6 +224,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         stopPipeline()
         recorder.release()
+        poseEstimator.close()
         runCatching { toneGenerator?.release() }
         toneGenerator = null
         pixelCopyThread?.quitSafely()
@@ -388,12 +401,11 @@ class MainActivity : AppCompatActivity() {
                 iso = selectedIso
             )
             audioRecorder.start()
-            motionAnalyzer.reset()
-            prevGrayFrame = null
+            poseAnalyzer.reset()
             if (autoDetectEnabled) {
-                armingUntilMs = System.currentTimeMillis() + 2000L
+                armingUntilMs = System.currentTimeMillis() + 1500L
             }
-            startMotionLoop()
+            startAnalysisLoop()
         } catch (e: Exception) {
             isPipelineActive = false
             showToast(getString(R.string.toast_pipeline_failed, e.message ?: ""))
@@ -402,12 +414,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopPipeline() {
         isPipelineActive = false
-        motionLoopJob?.cancel()
-        motionLoopJob = null
+        analysisLoopJob?.cancel()
+        analysisLoopJob = null
         audioRecorder.stop()
         cameraEngine.stop()
         recorder.stop()
-        prevGrayFrame = null
+        binding.poseOverlay.clear()
+        updateManualButtonUi()
     }
 
     private fun restartForMode(newMode: CaptureMode) {
@@ -417,9 +430,9 @@ class MainActivity : AppCompatActivity() {
         prepareSurfaceForMode(newMode)
     }
 
-    private fun startMotionLoop() {
-        motionLoopJob?.cancel()
-        motionLoopJob = lifecycleScope.launch {
+    private fun startAnalysisLoop() {
+        analysisLoopJob?.cancel()
+        analysisLoopJob = lifecycleScope.launch {
             var tickCount = 0
             while (isActive && isPipelineActive) {
                 tickCount++
@@ -427,14 +440,29 @@ class MainActivity : AppCompatActivity() {
                     refreshScreenWakeFlag()
                 }
 
+                if (recorder.isManualRecording) {
+                    updateManualButtonUi()
+                    binding.poseOverlay.clear()
+                    binding.tvSwingStatus.text = getString(
+                        R.string.btn_manual_stop_format,
+                        (recorder.manualRecordingDurationSec().toInt() / 60),
+                        (recorder.manualRecordingDurationSec().toInt() % 60)
+                    )
+                    binding.tvSwingStatus.setTextColor(
+                        ContextCompat.getColor(this@MainActivity, R.color.accent_red)
+                    )
+                    delay(125L)
+                    continue
+                }
+
                 if (!autoDetectEnabled) {
-                    prevGrayFrame = null
-                    recentMotionPeak = 0f
+                    recentSpeedPeak = 0f
+                    binding.poseOverlay.clear()
                     binding.progressMotion.progress = 0
                     binding.tvMotionValue.text = getString(
                         R.string.motion_value_peak_format,
                         0,
-                        motionThreshold.roundToInt(),
+                        speedThresholdScore,
                         0
                     )
                     binding.tvSwingStatus.text = getString(R.string.status_manual_mode)
@@ -445,88 +473,96 @@ class MainActivity : AppCompatActivity() {
                     continue
                 }
 
+                val stability = stabilityMonitor.currentSnapshot
+                if (!stability.isStable) {
+                    poseAnalyzer.reset()
+                    binding.poseOverlay.clear()
+                    binding.tvSwingStatus.text = getString(R.string.status_phone_moving)
+                    binding.tvSwingStatus.setTextColor(
+                        ContextCompat.getColor(this@MainActivity, R.color.accent_amber)
+                    )
+                    delay(125L)
+                    continue
+                }
+
                 val nowMs = System.currentTimeMillis()
                 if (nowMs < armingUntilMs) {
-                    prevGrayFrame = null
                     val remSec = ceil((armingUntilMs - nowMs) / 1000.0).toInt().coerceAtLeast(1)
                     binding.tvSwingStatus.text = getString(R.string.status_arming, remSec)
                     binding.tvSwingStatus.setTextColor(
                         ContextCompat.getColor(this@MainActivity, R.color.accent_amber)
                     )
-                    updateRoiGuideColor(R.color.accent_amber)
                     delay(125L)
                     continue
                 }
 
-                val pixels = captureSmallPreviewFrame()
-                if (pixels != null) {
-                    val prev = prevGrayFrame
-                    val result = withContext(Dispatchers.Default) {
-                        val gray = MotionAnalyzer.extractCenterGrayscale(pixels, COPY_WIDTH, COPY_HEIGHT)
-                        val energy = if (prev != null && prev.size == gray.size) {
-                            MotionAnalyzer.computeFrameDiffScore(prev, gray)
-                        } else {
-                            null
-                        }
-                        gray to energy
+                val bmp = captureSmallPreviewBitmap()
+                if (bmp != null) {
+                    val poseFrame = try {
+                        poseEstimator.estimate(bmp, System.currentTimeMillis())
+                    } finally {
+                        bmp.recycle()
                     }
-                    prevGrayFrame = result.first
-                    val energy = result.second
-                    if (energy != null) {
-                        val update = motionAnalyzer.update(energy, System.currentTimeMillis())
-                        renderMotionUi(energy, update.state)
+                    val update = poseAnalyzer.update(poseFrame)
+                    binding.poseOverlay.updatePose(poseFrame, update.state)
+                    renderPoseUi(update)
 
-                        if (autoDetectEnabled && update.completedSwing != null) {
-                            lastActivityMs = System.currentTimeMillis()
-                            refreshScreenWakeFlag()
+                    val swing = update.completedSwing
+                    if (autoDetectEnabled && swing != null) {
+                        lastActivityMs = System.currentTimeMillis()
+                        refreshScreenWakeFlag()
 
-                            val classified = SwingClassifier.classify(
-                                motion = update.completedSwing,
-                                recentImpacts = audioRecorder.recentImpactsSnapshot(),
-                                audioThreshold = audioThreshold
-                            )
-                            val prefix = when (classified.type) {
-                                SwingType.REAL_SHOT -> "SHOT"
-                                SwingType.PRACTICE_SWING -> "PRACTICE"
-                            }
-                            val label = if (classified.type == SwingType.REAL_SHOT) {
-                                getString(R.string.status_shot_detected)
-                            } else {
-                                getString(R.string.status_practice_detected)
-                            }
-                            binding.tvSwingStatus.text = label
-                            binding.tvSwingStatus.setTextColor(
-                                ContextCompat.getColor(
-                                    this@MainActivity,
-                                    if (classified.type == SwingType.REAL_SHOT) R.color.accent_green else R.color.accent_cyan
-                                )
-                            )
-                            updateRoiGuideColor(
+                        val motionEquivalent = SwingMotionEvent(
+                            startMs = swing.startMs,
+                            peakMs = swing.peakMs,
+                            endMs = swing.endMs,
+                            peakEnergy = swing.peakHandSpeed * 12f
+                        )
+                        val classified = SwingClassifier.classify(
+                            motion = motionEquivalent,
+                            recentImpacts = audioRecorder.recentImpactsSnapshot(),
+                            audioThreshold = audioThreshold
+                        )
+                        val prefix = when (classified.type) {
+                            SwingType.REAL_SHOT -> "SHOT"
+                            SwingType.PRACTICE_SWING -> "PRACTICE"
+                        }
+                        val label = if (classified.type == SwingType.REAL_SHOT) {
+                            getString(R.string.status_shot_detected)
+                        } else {
+                            getString(R.string.status_practice_detected)
+                        }
+                        binding.tvSwingStatus.text = label
+                        binding.tvSwingStatus.setTextColor(
+                            ContextCompat.getColor(
+                                this@MainActivity,
                                 if (classified.type == SwingType.REAL_SHOT) R.color.accent_green else R.color.accent_cyan
                             )
-                            runCatching {
-                                val tone = if (classified.type == SwingType.REAL_SHOT) {
-                                    ToneGenerator.TONE_PROP_BEEP2
-                                } else {
-                                    ToneGenerator.TONE_PROP_BEEP
-                                }
-                                toneGenerator?.startTone(tone, 180)
+                        )
+                        runCatching {
+                            val tone = if (classified.type == SwingType.REAL_SHOT) {
+                                ToneGenerator.TONE_PROP_BEEP2
+                            } else {
+                                ToneGenerator.TONE_PROP_BEEP
                             }
-                            recorder.requestSave(
-                                prefix = prefix,
-                                slowMoEnabled = slowMoEnabled,
-                                preSeconds = 3.0,
-                                postSeconds = 1.8
-                            )
+                            toneGenerator?.startTone(tone, 180)
                         }
+                        val smartPreSec = ((System.currentTimeMillis() - swing.startMs) / 1000.0 + 0.8)
+                            .coerceIn(1.8, 4.2)
+                        recorder.requestSave(
+                            prefix = prefix,
+                            slowMoEnabled = slowMoEnabled,
+                            preSeconds = smartPreSec,
+                            postSeconds = 0.8
+                        )
                     }
                 }
-                delay(125L)
+                delay(75L)
             }
         }
     }
 
-    private suspend fun captureSmallPreviewFrame(): IntArray? {
+    private suspend fun captureSmallPreviewBitmap(): Bitmap? {
         val handler = pixelCopyHandler ?: return null
         if (!isSurfaceCreated || !binding.surfacePreview.holder.surface.isValid) return null
 
@@ -550,11 +586,7 @@ class MainActivity : AppCompatActivity() {
             }
         } ?: false
 
-        if (!copied) return null
-        val pixels = IntArray(COPY_WIDTH * COPY_HEIGHT)
-        bmp.getPixels(pixels, 0, COPY_WIDTH, 0, 0, COPY_WIDTH, COPY_HEIGHT)
-        bmp.recycle()
-        return pixels
+        return if (copied) bmp else null
     }
 
     private fun setupUiListeners() {
@@ -623,15 +655,16 @@ class MainActivity : AppCompatActivity() {
 
         binding.seekMotionThreshold.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val clamped = progress.coerceAtLeast(5)
-                if (progress < 5) seekBar?.progress = clamped
-                motionThreshold = clamped.toFloat()
-                motionAnalyzer.swingThreshold = motionThreshold
+                val clamped = progress.coerceAtLeast(8)
+                if (progress < 8) seekBar?.progress = clamped
+                val speed = clamped / 5.0f
+                poseAnalyzer.swingTriggerSpeed = speed
+                speedThresholdScore = (speed * 12f).roundToInt()
                 binding.tvMotionValue.text = getString(
                     R.string.motion_value_peak_format,
                     binding.progressMotion.progress,
-                    clamped,
-                    recentMotionPeak.roundToInt().coerceIn(0, 100)
+                    speedThresholdScore,
+                    recentSpeedPeak.roundToInt().coerceIn(0, 100)
                 )
             }
 
@@ -652,24 +685,32 @@ class MainActivity : AppCompatActivity() {
         })
 
         binding.btnAutoToggle.setOnClickListener {
+            if (recorder.isManualRecording) {
+                recorder.stopManualRecording()
+                updateManualButtonUi()
+            }
             autoDetectEnabled = !autoDetectEnabled
             if (autoDetectEnabled) {
-                motionAnalyzer.reset()
-                prevGrayFrame = null
-                armingUntilMs = System.currentTimeMillis() + 2000L
+                poseAnalyzer.reset()
+                armingUntilMs = System.currentTimeMillis() + 1500L
             }
             updateAutoToggleUi()
         }
 
         binding.btnManualSave.setOnClickListener {
-            val file = recorder.requestSave(
-                prefix = "MANUAL",
-                slowMoEnabled = slowMoEnabled,
-                preSeconds = 3.0,
-                postSeconds = 2.0
-            )
-            if (file != null) {
-                showToast(getString(R.string.toast_manual_save_queued))
+            if (!recorder.isManualRecording) {
+                if (autoDetectEnabled) {
+                    autoDetectEnabled = false
+                    updateAutoToggleUi()
+                }
+                if (recorder.startManualRecording(slowMoEnabled)) {
+                    updateManualButtonUi()
+                    showToast(getString(R.string.toast_manual_rec_started))
+                }
+            } else {
+                recorder.stopManualRecording()
+                updateManualButtonUi()
+                showToast(getString(R.string.toast_manual_rec_stopping))
             }
         }
 
@@ -699,19 +740,19 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun renderMotionUi(energy: Float, state: SwingMotionState) {
+    private fun renderPoseUi(update: PoseUpdate) {
         val nowMs = System.currentTimeMillis()
-        if (energy >= recentMotionPeak || nowMs >= recentMotionPeakUntilMs) {
-            recentMotionPeak = energy
-            recentMotionPeakUntilMs = nowMs + 4000L
+        if (update.handSpeedScore >= recentSpeedPeak || nowMs >= recentSpeedPeakUntilMs) {
+            recentSpeedPeak = update.handSpeedScore
+            recentSpeedPeakUntilMs = nowMs + 4000L
         }
-        val intEnergy = energy.roundToInt().coerceIn(0, 100)
-        val intPeak = recentMotionPeak.roundToInt().coerceIn(0, 100)
-        binding.progressMotion.progress = intEnergy
+        val intScore = update.handSpeedScore.roundToInt().coerceIn(0, 100)
+        val intPeak = recentSpeedPeak.roundToInt().coerceIn(0, 100)
+        binding.progressMotion.progress = intScore
         binding.tvMotionValue.text = getString(
             R.string.motion_value_peak_format,
-            intEnergy,
-            motionThreshold.roundToInt(),
+            intScore,
+            speedThresholdScore,
             intPeak
         )
 
@@ -721,26 +762,26 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        when (state) {
-            SwingMotionState.IDLE -> {
-                binding.tvSwingStatus.text = getString(R.string.status_idle)
+        when (update.state) {
+            PoseSwingState.NO_PERSON -> {
+                binding.tvSwingStatus.text = getString(R.string.status_no_person)
                 binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
-                updateRoiGuideColor(R.color.text_secondary)
             }
-            SwingMotionState.READY -> {
-                binding.tvSwingStatus.text = getString(R.string.status_ready)
+            PoseSwingState.TRACKING -> {
+                binding.tvSwingStatus.text = getString(R.string.status_tracking_person)
+                binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_cyan))
+            }
+            PoseSwingState.ADDRESS_READY -> {
+                binding.tvSwingStatus.text = getString(R.string.status_address_ready)
                 binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
-                updateRoiGuideColor(R.color.accent_green)
             }
-            SwingMotionState.SWING_IN_PROGRESS -> {
+            PoseSwingState.SWING_ACTIVE -> {
                 binding.tvSwingStatus.text = getString(R.string.status_swing)
                 binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_amber))
-                updateRoiGuideColor(R.color.accent_amber)
             }
-            SwingMotionState.COOLDOWN -> {
+            PoseSwingState.COOLDOWN -> {
                 binding.tvSwingStatus.text = getString(R.string.status_cooldown)
                 binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_cyan))
-                updateRoiGuideColor(R.color.accent_cyan)
             }
         }
     }
@@ -756,6 +797,8 @@ class MainActivity : AppCompatActivity() {
             "SHOT" -> shotCount++
             "PRACTICE" -> practiceCount++
         }
+        lastActivityMs = System.currentTimeMillis()
+        updateManualButtonUi()
         updateCountsUi()
         val speedLabel = if (result.slowFactor > 1.1) {
             getString(R.string.speed_slow_format, result.durationSec)
@@ -792,16 +835,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateAutoToggleUi() {
-        binding.viewRoiGuide.visibility = if (autoDetectEnabled) View.VISIBLE else View.GONE
+        binding.poseOverlay.visibility = if (autoDetectEnabled) View.VISIBLE else View.GONE
+        if (!autoDetectEnabled) {
+            binding.poseOverlay.clear()
+        }
         if (autoDetectEnabled) {
             binding.btnAutoToggle.text = getString(R.string.btn_auto_on)
             binding.btnAutoToggle.backgroundTintList = ContextCompat.getColorStateList(this, R.color.accent_green)
             binding.btnAutoToggle.setTextColor(ContextCompat.getColor(this, R.color.bg_dark))
-            updateRoiGuideColor(R.color.accent_amber)
         } else {
             binding.btnAutoToggle.text = getString(R.string.btn_auto_off)
             binding.btnAutoToggle.backgroundTintList = ContextCompat.getColorStateList(this, R.color.hud_pill)
             binding.btnAutoToggle.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+        }
+    }
+
+    private fun updateManualButtonUi() {
+        if (recorder.isManualRecording) {
+            val totalSec = recorder.manualRecordingDurationSec().toInt()
+            val mins = totalSec / 60
+            val secs = totalSec % 60
+            binding.btnManualSave.text = getString(R.string.btn_manual_stop_format, mins, secs)
+            binding.btnManualSave.backgroundTintList = ContextCompat.getColorStateList(this, R.color.accent_amber)
+            binding.btnManualSave.setTextColor(ContextCompat.getColor(this, R.color.bg_dark))
+        } else {
+            binding.btnManualSave.text = getString(R.string.btn_manual_start)
+            binding.btnManualSave.backgroundTintList = ContextCompat.getColorStateList(this, R.color.accent_red)
+            binding.btnManualSave.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
         }
     }
 
@@ -828,18 +888,6 @@ class MainActivity : AppCompatActivity() {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             isScreenWakeFlagActive = false
         }
-    }
-
-    private fun updateRoiGuideColor(colorResId: Int) {
-        val drawable = binding.viewRoiGuide.background?.mutate() as? GradientDrawable ?: return
-        val density = resources.displayMetrics.density
-        val strokePx = (2 * density).roundToInt().coerceAtLeast(2)
-        drawable.setStroke(
-            strokePx,
-            ContextCompat.getColor(this, colorResId),
-            12f * density,
-            8f * density
-        )
     }
 
     private fun updateCountsUi() {

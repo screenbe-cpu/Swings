@@ -85,4 +85,14 @@
     <string name="tag_shot_short">본스윙</string>
     <string name="tag_practice_short">빈스윙</string>
     <string name="tag_manual_short">수동</string>
+
+    <string name="status_phone_moving">폰 흔들림 · 거치/고정 대기중</string>
+    <string name="status_no_person">사람 탐색중 · 전신이 보이게 서세요</string>
+    <string name="status_tracking_person">사람 인식됨 · 어드레스 자세 대기</string>
+    <string name="status_address_ready">어드레스 완료 · 스윙하세요!</string>
+    <string name="btn_manual_start">수동 녹화 시작</string>
+    <string name="btn_manual_stop_format">녹화 정지 %1$02d:%2$02d</string>
+    <string name="toast_manual_rec_started">수동 슬로모션 녹화를 시작했습니다</string>
+    <string name="toast_manual_rec_stopping">녹화 종료 · 갤러리에 저장 중...</string>
+    <string name="label_swing_speed">스윙</string>
 </resources>
