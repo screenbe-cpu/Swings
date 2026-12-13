@@ -17,6 +17,10 @@ android {
         versionCode = ciRunNumber
         versionName = "0.3.$ciRunNumber"
 
+        ndk {
+            abiFilters.add("arm64-v8a")
+        }
+
         buildConfigField("String", "BUILD_COMMIT", "\"$ciCommit\"")
         buildConfigField(
             "String",

@@ -56,7 +56,8 @@ class PoseOverlayView @JvmOverloads constructor(
 
         val stateColor = when (swingState) {
             PoseSwingState.ADDRESS_READY -> ContextCompat.getColor(context, R.color.accent_green)
-            PoseSwingState.SWING_ACTIVE -> ContextCompat.getColor(context, R.color.accent_amber)
+            PoseSwingState.BACKSWING -> ContextCompat.getColor(context, R.color.accent_amber)
+            PoseSwingState.DOWNSWING -> ContextCompat.getColor(context, R.color.accent_red)
             PoseSwingState.COOLDOWN -> ContextCompat.getColor(context, R.color.accent_cyan)
             else -> ContextCompat.getColor(context, R.color.text_secondary)
         }

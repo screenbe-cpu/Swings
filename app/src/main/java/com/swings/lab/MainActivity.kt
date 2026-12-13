@@ -82,7 +82,7 @@ class MainActivity : AppCompatActivity() {
     private var autoDetectEnabled: Boolean = false
     private var armingUntilMs: Long = 0L
 
-    private var speedThresholdScore: Int = 38
+    private var speedThresholdScore: Int = 31
     private var audioThreshold: Float = 35f
     private var recentSpeedPeak: Float = 0f
     private var recentSpeedPeakUntilMs: Long = 0L
@@ -196,6 +196,7 @@ class MainActivity : AppCompatActivity() {
 
         if (!hasCheckedUpdateOnLaunch) {
             hasCheckedUpdateOnLaunch = true
+            AppUpdater.cleanupOldApks(this)
             checkForUpdates(manual = false)
         }
     }
@@ -240,7 +241,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun checkForUpdates(manual: Boolean) {
-        if (manual) {
+        val prefs = getSharedPreferences("swings_updater", MODE_PRIVATE)
+        val nowMs = System.currentTimeMillis()
+        if (!manual) {
+            val lastCheckMs = prefs.getLong("last_auto_check_ms", 0L)
+            if (!UpdateVersionChecker.shouldRunAutoCheck(lastCheckMs, nowMs)) {
+                return
+            }
+        } else {
             showToast(getString(R.string.update_checking))
         }
         lifecycleScope.launch {
@@ -250,13 +258,17 @@ class MainActivity : AppCompatActivity() {
                     if (manual) showToast(getString(R.string.update_failed, "metadata parse error"))
                     return@launch
                 }
+                prefs.edit().putLong("last_auto_check_ms", System.currentTimeMillis()).apply()
                 val hasUpdate = UpdateVersionChecker.isUpdateAvailable(
                     currentVersionCode = BuildConfig.VERSION_CODE,
                     currentCommit = BuildConfig.BUILD_COMMIT,
                     remote = remote
                 )
                 if (hasUpdate) {
-                    showUpdateAvailableDialog(remote)
+                    val dismissedCode = prefs.getInt("dismissed_version_code", -1)
+                    if (manual || UpdateVersionChecker.shouldPromptAutoUpdate(remote.versionCode, dismissedCode)) {
+                        showUpdateAvailableDialog(remote)
+                    }
                 } else if (manual) {
                     showToast(getString(R.string.update_up_to_date, BuildConfig.VERSION_NAME))
                 }
@@ -271,7 +283,7 @@ class MainActivity : AppCompatActivity() {
     private fun showUpdateAvailableDialog(remote: RemoteVersionInfo) {
         if (isFinishing || isDestroyed) return
         val notes = remote.notes.ifBlank { "-" }
-        val message = getString(
+        val baseMessage = getString(
             R.string.update_dialog_message,
             BuildConfig.VERSION_NAME,
             BuildConfig.VERSION_CODE,
@@ -280,13 +292,28 @@ class MainActivity : AppCompatActivity() {
             remote.commit.ifBlank { "-" },
             notes
         )
+        val extras = buildString {
+            if (remote.apkSizeBytes > 0L) {
+                append("\n")
+                append(getString(R.string.update_size_line, AppUpdater.formatSizeMb(remote.apkSizeBytes)))
+            }
+            if (AppUpdater.isOnMeteredNetwork(this@MainActivity)) {
+                append("\n")
+                append(getString(R.string.update_cellular_warning))
+            }
+        }
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.update_dialog_title, remote.versionName))
-            .setMessage(message)
+            .setMessage(baseMessage + extras)
             .setPositiveButton(getString(R.string.btn_update_now)) { _, _ ->
                 startUpdateInstallFlow(remote)
             }
-            .setNegativeButton(getString(R.string.btn_update_later), null)
+            .setNegativeButton(getString(R.string.btn_update_later)) { _, _ ->
+                getSharedPreferences("swings_updater", MODE_PRIVATE)
+                    .edit()
+                    .putInt("dismissed_version_code", remote.versionCode)
+                    .apply()
+            }
             .show()
     }
 
@@ -547,13 +574,13 @@ class MainActivity : AppCompatActivity() {
                             }
                             toneGenerator?.startTone(tone, 180)
                         }
-                        val smartPreSec = ((System.currentTimeMillis() - swing.startMs) / 1000.0 + 0.8)
-                            .coerceIn(1.8, 4.2)
+                        val smartPreSec = ((System.currentTimeMillis() - swing.startMs) / 1000.0 + 1.5)
+                            .coerceIn(2.2, 8.0)
                         recorder.requestSave(
                             prefix = prefix,
                             slowMoEnabled = slowMoEnabled,
                             preSeconds = smartPreSec,
-                            postSeconds = 0.8
+                            postSeconds = 1.4
                         )
                     }
                 }
@@ -775,9 +802,13 @@ class MainActivity : AppCompatActivity() {
                 binding.tvSwingStatus.text = getString(R.string.status_address_ready)
                 binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
             }
-            PoseSwingState.SWING_ACTIVE -> {
-                binding.tvSwingStatus.text = getString(R.string.status_swing)
+            PoseSwingState.BACKSWING -> {
+                binding.tvSwingStatus.text = getString(R.string.status_backswing)
                 binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_amber))
+            }
+            PoseSwingState.DOWNSWING -> {
+                binding.tvSwingStatus.text = getString(R.string.status_downswing)
+                binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_red))
             }
             PoseSwingState.COOLDOWN -> {
                 binding.tvSwingStatus.text = getString(R.string.status_cooldown)

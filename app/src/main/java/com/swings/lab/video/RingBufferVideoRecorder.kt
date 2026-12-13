@@ -53,8 +53,8 @@ class RingBufferVideoRecorder(
     )
 
     private val ringBuffer = CircularEncoderBuffer(
-        maxDurationUs = 8_000_000L,
-        maxBytes = 40L * 1024L * 1024L
+        maxDurationUs = 12_000_000L,
+        maxBytes = 64L * 1024L * 1024L
     )
     private val pendingLock = Any()
     private val pendingSaves = mutableListOf<PendingSave>()

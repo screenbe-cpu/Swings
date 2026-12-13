@@ -6,10 +6,26 @@ data class RemoteVersionInfo(
     val commit: String,
     val builtAt: String,
     val apkUrl: String,
-    val notes: String
+    val notes: String,
+    val apkSizeBytes: Long = 0L
 )
 
 object UpdateVersionChecker {
+
+    const val AUTO_CHECK_COOLDOWN_MS: Long = 6L * 60L * 60L * 1000L
+
+    fun shouldRunAutoCheck(
+        lastCheckMs: Long,
+        nowMs: Long,
+        cooldownMs: Long = AUTO_CHECK_COOLDOWN_MS
+    ): Boolean {
+        if (lastCheckMs <= 0L) return true
+        return (nowMs - lastCheckMs) >= cooldownMs
+    }
+
+    fun shouldPromptAutoUpdate(remoteVersionCode: Int, dismissedVersionCode: Int): Boolean {
+        return remoteVersionCode > dismissedVersionCode
+    }
 
     fun parseVersionJson(json: String): RemoteVersionInfo? {
         val trimmed = json.trim()
@@ -27,7 +43,8 @@ object UpdateVersionChecker {
             commit = fields["commit"].orEmpty(),
             builtAt = fields["builtAt"].orEmpty(),
             apkUrl = apkUrl,
-            notes = fields["notes"].orEmpty()
+            notes = fields["notes"].orEmpty(),
+            apkSizeBytes = fields["apkSizeBytes"]?.toLongOrNull() ?: 0L
         )
     }
 
@@ -50,7 +67,7 @@ object UpdateVersionChecker {
 
     private fun parseFlatJsonObject(json: String): Map<String, String>? {
         val result = mutableMapOf<String, String>()
-        var idx = 1 // skip '{'
+        var idx = 1
         val n = json.length
 
         fun skipWs() {

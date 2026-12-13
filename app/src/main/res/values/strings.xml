@@ -95,4 +95,8 @@
     <string name="toast_manual_rec_started">수동 슬로모션 녹화를 시작했습니다</string>
     <string name="toast_manual_rec_stopping">녹화 종료 · 갤러리에 저장 중...</string>
     <string name="label_swing_speed">스윙</string>
+    <string name="status_backswing">백스윙 · 다운스윙 대기</string>
+    <string name="status_downswing">다운스윙 · 피니시 추적중</string>
+    <string name="update_size_line">다운로드 크기: %1$s</string>
+    <string name="update_cellular_warning">※ 현재 모바일 데이터(셀룰러) 연결 상태입니다. Wi-Fi 다운로드를 권장합니다.</string>
 </resources>

@@ -244,7 +244,7 @@ class EndToEndSwingSimulationTest {
             }
             poseAnalyzer.update(frame(t, pt.first, pt.second)).completedSwing?.let { detectedSwing = it }
         }
-        repeat(6) {
+        repeat(9) {
             t += 100L
             poseAnalyzer.update(frame(t, 0.8f, -0.25f)).completedSwing?.let { detectedSwing = it }
         }
@@ -262,7 +262,7 @@ class EndToEndSwingSimulationTest {
         )
         assertEquals(SwingType.REAL_SHOT, classified.type)
 
-        val smartPreSec = ((t - detectedSwing!!.startMs) / 1000.0 + 0.8).coerceIn(1.8, 4.2)
-        assertTrue("Smart pre-roll should fit swing (~1.8-2.5s), got $smartPreSec", smartPreSec in 1.8..2.6)
+        val smartPreSec = ((t - detectedSwing!!.startMs) / 1000.0 + 1.5).coerceIn(2.2, 8.0)
+        assertTrue("Smart pre-roll should fit swing (~2.2-3.5s), got $smartPreSec", smartPreSec in 2.2..3.5)
     }
 }

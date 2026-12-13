@@ -28,7 +28,8 @@ enum class PoseSwingState {
     NO_PERSON,
     TRACKING,
     ADDRESS_READY,
-    SWING_ACTIVE,
+    BACKSWING,
+    DOWNSWING,
     COOLDOWN
 }
 
@@ -48,12 +49,14 @@ data class PoseUpdate(
 )
 
 class PoseSwingAnalyzer(
-    var swingTriggerSpeed: Float = 3.2f,
+    var swingTriggerSpeed: Float = 2.6f,
     private val addressSpeedLimit: Float = 1.25f,
     private val addressHoldMs: Long = 500L,
-    private val minSwingDurationMs: Long = 280L,
-    private val maxSwingDurationMs: Long = 2800L,
-    private val finishHoldMs: Long = 260L,
+    private val minSwingDurationMs: Long = 350L,
+    private val maxSwingDurationMs: Long = 6000L,
+    private val finishHoldMs: Long = 550L,
+    private val topPauseTimeoutMs: Long = 2200L,
+    private val chipFinishHoldMs: Long = 900L,
     private val minExcursionTorso: Float = 0.70f,
     private val cooldownMs: Long = 2800L
 ) {
@@ -74,6 +77,8 @@ class PoseSwingAnalyzer(
     private var swingPeakMs: Long = -1L
     private var swingPeakSpeed: Float = 0f
     private var swingMaxExcursion: Float = 0f
+    private var minRelYDuringSwing: Float = Float.MAX_VALUE
+    private var topQuietStartMs: Long = -1L
     private var quietFinishStartMs: Long = -1L
     private var cooldownUntilMs: Long = -1L
 
@@ -89,6 +94,8 @@ class PoseSwingAnalyzer(
         swingPeakMs = -1L
         swingPeakSpeed = 0f
         swingMaxExcursion = 0f
+        minRelYDuringSwing = Float.MAX_VALUE
+        topQuietStartMs = -1L
         quietFinishStartMs = -1L
         cooldownUntilMs = -1L
     }
@@ -144,7 +151,6 @@ class PoseSwingAnalyzer(
             }
 
             PoseSwingState.TRACKING -> {
-                // Address: hands positioned below chest (relY >= 0.30) and held calm
                 if (smoothRelY >= 0.30f && handSpeed <= addressSpeedLimit) {
                     if (addressStillStartMs < 0L) {
                         addressStillStartMs = nowMs
@@ -160,26 +166,72 @@ class PoseSwingAnalyzer(
 
             PoseSwingState.ADDRESS_READY -> {
                 val excursion = hypot(smoothRelX - addressRelX, smoothRelY - addressRelY)
-                val speedStart = maxOf(1.6f, swingTriggerSpeed * 0.55f)
-                if (handSpeed >= speedStart || excursion >= 0.45f) {
-                    state = PoseSwingState.SWING_ACTIVE
+                val speedStart = maxOf(1.4f, swingTriggerSpeed * 0.50f)
+                if (handSpeed >= speedStart || excursion >= 0.40f) {
+                    state = PoseSwingState.BACKSWING
                     swingStartMs = nowMs
                     swingPeakMs = nowMs
                     swingPeakSpeed = handSpeed
                     swingMaxExcursion = excursion
+                    minRelYDuringSwing = smoothRelY
+                    topQuietStartMs = -1L
                     quietFinishStartMs = -1L
                 } else if (smoothRelY < 0.15f && handSpeed <= addressSpeedLimit) {
-                    // User stood upright out of address stance
                     state = PoseSwingState.TRACKING
                     addressStillStartMs = -1L
                 } else if (handSpeed <= addressSpeedLimit * 0.6f) {
-                    // Gently adapt address anchor to minor waggle/posture shifts
                     addressRelX = 0.9f * addressRelX + 0.1f * smoothRelX
                     addressRelY = 0.9f * addressRelY + 0.1f * smoothRelY
                 }
             }
 
-            PoseSwingState.SWING_ACTIVE -> {
+            PoseSwingState.BACKSWING -> {
+                if (handSpeed > swingPeakSpeed) {
+                    swingPeakSpeed = handSpeed
+                    swingPeakMs = nowMs
+                }
+                val excursion = hypot(smoothRelX - addressRelX, smoothRelY - addressRelY)
+                if (excursion > swingMaxExcursion) {
+                    swingMaxExcursion = excursion
+                }
+                if (smoothRelY < minRelYDuringSwing) {
+                    minRelYDuringSwing = smoothRelY
+                }
+
+                val elapsed = nowMs - swingStartMs
+                val reachedTop = (addressRelY - minRelYDuringSwing) >= 0.35f
+                val downswingDrop = smoothRelY - minRelYDuringSwing
+                val quietThreshold = swingTriggerSpeed * 0.40f
+
+                if (reachedTop && downswingDrop >= 0.25f) {
+                    // Golfer reversed from top of backswing into downswing
+                    state = PoseSwingState.DOWNSWING
+                    quietFinishStartMs = -1L
+                    topQuietStartMs = -1L
+                } else if (elapsed >= maxSwingDurationMs) {
+                    state = PoseSwingState.TRACKING
+                    addressStillStartMs = -1L
+                } else if (handSpeed < quietThreshold) {
+                    if (topQuietStartMs < 0L) {
+                        topQuietStartMs = nowMs
+                    }
+                    val quietElapsed = nowMs - topQuietStartMs
+                    if (reachedTop) {
+                        // Allow intentional pauses at top up to topPauseTimeoutMs
+                        if (quietElapsed >= topPauseTimeoutMs) {
+                            state = PoseSwingState.TRACKING
+                            addressStillStartMs = -1L
+                        }
+                    } else if (quietElapsed >= chipFinishHoldMs) {
+                        // Short chip/pitch shot that never raised hands high
+                        completed = tryCompleteSwing(nowMs, elapsed, fromDownswing = false)
+                    }
+                } else {
+                    topQuietStartMs = -1L
+                }
+            }
+
+            PoseSwingState.DOWNSWING -> {
                 if (handSpeed > swingPeakSpeed) {
                     swingPeakSpeed = handSpeed
                     swingPeakMs = nowMs
@@ -190,7 +242,7 @@ class PoseSwingAnalyzer(
                 }
 
                 val elapsed = nowMs - swingStartMs
-                val finishThreshold = swingTriggerSpeed * 0.42f
+                val finishThreshold = swingTriggerSpeed * 0.40f
                 if (handSpeed < finishThreshold) {
                     if (quietFinishStartMs < 0L) {
                         quietFinishStartMs = nowMs
@@ -202,23 +254,7 @@ class PoseSwingAnalyzer(
                 val finished = quietFinishStartMs >= 0L && (nowMs - quietFinishStartMs) >= finishHoldMs
                 val timedOut = elapsed >= maxSwingDurationMs
                 if (finished || timedOut) {
-                    if (elapsed >= minSwingDurationMs &&
-                        swingPeakSpeed >= swingTriggerSpeed &&
-                        swingMaxExcursion >= minExcursionTorso
-                    ) {
-                        completed = PoseSwingEvent(
-                            startMs = swingStartMs,
-                            peakMs = swingPeakMs,
-                            endMs = nowMs,
-                            peakHandSpeed = swingPeakSpeed,
-                            maxExcursion = swingMaxExcursion
-                        )
-                        state = PoseSwingState.COOLDOWN
-                        cooldownUntilMs = nowMs + cooldownMs
-                    } else {
-                        state = PoseSwingState.TRACKING
-                        addressStillStartMs = -1L
-                    }
+                    completed = tryCompleteSwing(nowMs, elapsed, fromDownswing = true)
                 }
             }
 
@@ -236,6 +272,31 @@ class PoseSwingAnalyzer(
             completedSwing = completed,
             hasPerson = true
         )
+    }
+
+    private fun tryCompleteSwing(nowMs: Long, elapsed: Long, fromDownswing: Boolean): PoseSwingEvent? {
+        val fullSlowArc = fromDownswing &&
+            swingMaxExcursion >= 1.0f &&
+            swingPeakSpeed >= swingTriggerSpeed * 0.55f
+        val speedMet = swingPeakSpeed >= swingTriggerSpeed || fullSlowArc
+        return if (elapsed >= minSwingDurationMs &&
+            speedMet &&
+            swingMaxExcursion >= minExcursionTorso
+        ) {
+            state = PoseSwingState.COOLDOWN
+            cooldownUntilMs = nowMs + cooldownMs
+            PoseSwingEvent(
+                startMs = swingStartMs,
+                peakMs = swingPeakMs,
+                endMs = nowMs,
+                peakHandSpeed = swingPeakSpeed,
+                maxExcursion = swingMaxExcursion
+            )
+        } else {
+            state = PoseSwingState.TRACKING
+            addressStillStartMs = -1L
+            null
+        }
     }
 
     private fun extractNormalizedHands(frame: PoseFrame): Pair<Float, Float>? {

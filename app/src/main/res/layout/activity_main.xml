@@ -248,7 +248,7 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
                 android:gravity="end"
-                android:text="0 / 38"
+                android:text="0 / 31"
                 android:textColor="@color/text_primary"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -258,7 +258,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:max="60"
-            android:progress="16" />
+            android:progress="13" />
 
         <!-- Audio Impact Meter & Threshold -->
         <LinearLayout

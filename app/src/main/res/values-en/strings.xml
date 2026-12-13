@@ -95,4 +95,8 @@
     <string name="toast_manual_rec_started">Manual slow-mo recording started</string>
     <string name="toast_manual_rec_stopping">Stopping · Saving to gallery...</string>
     <string name="label_swing_speed">Swing</string>
+    <string name="status_backswing">Backswing · Waiting for downswing</string>
+    <string name="status_downswing">Downswing · Tracking finish</string>
+    <string name="update_size_line">Download size: %1$s</string>
+    <string name="update_cellular_warning">Note: You are on a metered/cellular network. Wi-Fi is recommended.</string>
 </resources>

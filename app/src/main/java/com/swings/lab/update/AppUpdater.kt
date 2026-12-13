@@ -2,6 +2,8 @@ package com.swings.lab.update
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -80,6 +82,30 @@ object AppUpdater {
             tempFile.delete()
         }
         targetFile
+    }
+
+    fun cleanupOldApks(context: Context) {
+        runCatching {
+            val updatesDir = File(context.cacheDir, "updates")
+            if (updatesDir.exists() && updatesDir.isDirectory) {
+                updatesDir.listFiles()?.forEach { file ->
+                    runCatching { file.delete() }
+                }
+            }
+        }
+    }
+
+    fun isOnMeteredNetwork(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
+    fun formatSizeMb(bytes: Long): String {
+        if (bytes <= 0L) return "--"
+        return String.format("%.1f MB", bytes / (1024.0 * 1024.0))
     }
 
     fun canInstallPackages(context: Context): Boolean {
