@@ -244,7 +244,7 @@ class EndToEndSwingSimulationTest {
             }
             poseAnalyzer.update(frame(t, pt.first, pt.second)).completedSwing?.let { detectedSwing = it }
         }
-        repeat(4) {
+        repeat(6) {
             t += 100L
             poseAnalyzer.update(frame(t, 0.8f, -0.25f)).completedSwing?.let { detectedSwing = it }
         }

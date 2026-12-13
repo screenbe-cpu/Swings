@@ -98,8 +98,8 @@ class PoseSwingAnalyzerTest {
             t += 80L
         }
 
-        // Hold finish for 350ms
-        repeat(4) {
+        // Hold finish for 600ms (allowing EMA decay + 260ms finishHoldMs)
+        repeat(6) {
             val upd = analyzer.update(makePose(t, 0.85f, -0.30f))
             if (upd.completedSwing != null) detected = upd.completedSwing
             t += 100L
