@@ -99,4 +99,23 @@
     <string name="status_downswing">다운스윙 · 피니시 추적중</string>
     <string name="update_size_line">다운로드 크기: %1$s</string>
     <string name="update_cellular_warning">※ 현재 모바일 데이터(셀룰러) 연결 상태입니다. Wi-Fi 다운로드를 권장합니다.</string>
+
+    <string name="level_placeholder">수평 --°</string>
+    <string name="level_ok_format">수평 ✓ %1$.1f°</string>
+    <string name="level_tilted_format">기울기 %1$.1f°</string>
+
+    <string name="btn_import_video">외부 영상</string>
+    <string name="btn_analyze_clip">AI 궤도분석</string>
+    <string name="btn_trim_clip">구간 자르기</string>
+    <string name="btn_split_swings_format">스윙 %1$d개 분할저장</string>
+    <string name="btn_share_clip">공유</string>
+    <string name="analysis_progress_format">AI 스윙 분석 중... %1$d%%</string>
+    <string name="analysis_summary_format">템포 %1$.1f:1 (백 %2$.2fs / 다운 %3$.2fs) · 스윙 %4$d개</string>
+    <string name="analysis_no_swing_found">스윙 미검출 (관절 %1$d프레임 인식) · 재생 중 궤도 확인 가능</string>
+    <string name="analysis_failed_toast">영상 분석 실패: %1$s</string>
+    <string name="trim_saved_toast">저장 완료: %1$s</string>
+    <string name="split_saved_toast">%1$d개 스윙 구간을 DCIM/SwingsTest에 분할 저장했습니다.</string>
+    <string name="trim_failed_toast">분할/자르기 실패: %1$s</string>
+    <string name="share_chooser_title">스윙 영상 공유</string>
+    <string name="tag_imported_short">외부</string>
 </resources>

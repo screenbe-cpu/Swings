@@ -99,4 +99,23 @@
     <string name="status_downswing">Downswing · Tracking finish</string>
     <string name="update_size_line">Download size: %1$s</string>
     <string name="update_cellular_warning">Note: You are on a metered/cellular network. Wi-Fi is recommended.</string>
+
+    <string name="level_placeholder">Level --°</string>
+    <string name="level_ok_format">Level ✓ %1$.1f°</string>
+    <string name="level_tilted_format">Tilt %1$.1f°</string>
+
+    <string name="btn_import_video">Import</string>
+    <string name="btn_analyze_clip">AI Trace</string>
+    <string name="btn_trim_clip">Trim 4s</string>
+    <string name="btn_split_swings_format">Split %1$d Swings</string>
+    <string name="btn_share_clip">Share</string>
+    <string name="analysis_progress_format">Analyzing swing... %1$d%%</string>
+    <string name="analysis_summary_format">Tempo %1$.1f:1 (Back %2$.2fs / Down %3$.2fs) · %4$d swing(s)</string>
+    <string name="analysis_no_swing_found">No swing segmented (%1$d pose frames) · Trail shown</string>
+    <string name="analysis_failed_toast">Analysis failed: %1$s</string>
+    <string name="trim_saved_toast">Saved: %1$s</string>
+    <string name="split_saved_toast">Exported %1$d swing(s) to DCIM/SwingsTest.</string>
+    <string name="trim_failed_toast">Trim/split failed: %1$s</string>
+    <string name="share_chooser_title">Share Swing Clip</string>
+    <string name="tag_imported_short">Import</string>
 </resources>

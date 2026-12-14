@@ -42,6 +42,8 @@ import com.swings.lab.detection.PoseUpdate
 import com.swings.lab.detection.SwingClassifier
 import com.swings.lab.detection.SwingMotionEvent
 import com.swings.lab.detection.SwingType
+import com.swings.lab.settings.AppSettings
+import com.swings.lab.settings.AppSettingsStore
 import com.swings.lab.ui.DiagnosticsBottomSheet
 import com.swings.lab.ui.ScreenWakeMode
 import com.swings.lab.ui.ScreenWakeTimer
@@ -57,6 +59,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -91,6 +94,7 @@ class MainActivity : AppCompatActivity() {
     private var practiceCount: Int = 0
 
     private var screenWakeMode: ScreenWakeMode = ScreenWakeMode.MIN_10
+    private var savedSettings: AppSettings = AppSettings()
     private var lastActivityMs: Long = System.currentTimeMillis()
     private var isScreenWakeFlagActive: Boolean = false
     private var toneGenerator: ToneGenerator? = null
@@ -160,6 +164,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupUiListeners()
+        restoreSavedSettings()
         binding.btnDiagnostics.text = "${getString(R.string.btn_diagnostics)} ${BuildConfig.VERSION_NAME}"
         updateShutterButtonsUi()
         updateIsoButtonUi()
@@ -365,20 +370,32 @@ class MainActivity : AppCompatActivity() {
             val report = CameraProbe.probeBackCameras(this)
             cameraReport = report
             backCameras = report.backCameras
-            val primaryIdx = report.primaryCamera?.let { prim ->
-                backCameras.indexOfFirst { it.cameraId == prim.cameraId }
-            } ?: 0
+            val savedCamIdx = savedSettings.cameraId?.let { id ->
+                backCameras.indexOfFirst { it.cameraId == id }
+            } ?: -1
+            val primaryIdx = if (savedCamIdx >= 0) {
+                savedCamIdx
+            } else {
+                report.primaryCamera?.let { prim ->
+                    backCameras.indexOfFirst { it.cameraId == prim.cameraId }
+                } ?: 0
+            }
             selectedCameraIndex = primaryIdx.coerceAtLeast(0)
-            applySelectedCamera(restart = false)
+            applySelectedCamera(restart = false, preferSavedMode = true)
         }
         selectedMode?.let { prepareSurfaceForMode(it) }
     }
 
-    private fun applySelectedCamera(restart: Boolean) {
+    private fun applySelectedCamera(restart: Boolean, preferSavedMode: Boolean = false) {
         val diag = backCameras.getOrNull(selectedCameraIndex) ?: cameraReport?.primaryCamera
         primaryCamera = diag
         availableModes = diag?.selectableModes.orEmpty()
-        selectedMode = availableModes.firstOrNull()
+        selectedMode = if (preferSavedMode && savedSettings.modeKey != null) {
+            availableModes.firstOrNull { AppSettingsStore.modeStorageKey(it) == savedSettings.modeKey }
+                ?: availableModes.firstOrNull()
+        } else {
+            availableModes.firstOrNull()
+        }
         binding.btnCaptureMode.text = selectedMode?.displayLabel(getString(R.string.tag_high_speed))
             ?: getString(R.string.mode_no_cam)
 
@@ -463,6 +480,9 @@ class MainActivity : AppCompatActivity() {
             var tickCount = 0
             while (isActive && isPipelineActive) {
                 tickCount++
+                if (tickCount % 3 == 0) {
+                    renderLevelIndicator()
+                }
                 if (tickCount % 8 == 0) {
                     refreshScreenWakeFlag()
                 }
@@ -621,6 +641,7 @@ class MainActivity : AppCompatActivity() {
             if (backCameras.size <= 1) return@setOnClickListener
             selectedCameraIndex = (selectedCameraIndex + 1) % backCameras.size
             applySelectedCamera(restart = true)
+            persistCurrentSettings()
         }
 
         binding.btnCaptureMode.setOnClickListener {
@@ -635,6 +656,7 @@ class MainActivity : AppCompatActivity() {
                     val picked = availableModes[which]
                     if (picked != selectedMode) {
                         restartForMode(picked)
+                        persistCurrentSettings()
                     }
                 }
                 .setNegativeButton(getString(R.string.btn_cancel), null)
@@ -659,6 +681,7 @@ class MainActivity : AppCompatActivity() {
                 selectedShutter = preset
                 updateShutterButtonsUi()
                 cameraEngine.updateExposureSettings(selectedShutter, selectedIso)
+                persistCurrentSettings()
             }
         }
 
@@ -666,6 +689,7 @@ class MainActivity : AppCompatActivity() {
             selectedIso = selectedIso.next()
             updateIsoButtonUi()
             cameraEngine.updateExposureSettings(selectedShutter, selectedIso)
+            persistCurrentSettings()
         }
 
         binding.btnScreenWake.setOnClickListener {
@@ -673,11 +697,13 @@ class MainActivity : AppCompatActivity() {
             lastActivityMs = System.currentTimeMillis()
             updateScreenWakeUi()
             refreshScreenWakeFlag()
+            persistCurrentSettings()
             showToast(getString(R.string.wake_toast_format, binding.btnScreenWake.text))
         }
 
         binding.switchSlowMo.setOnCheckedChangeListener { _, isChecked ->
             slowMoEnabled = isChecked
+            persistCurrentSettings()
         }
 
         binding.seekMotionThreshold.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -696,7 +722,9 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                persistCurrentSettings()
+            }
         })
 
         binding.seekAudioThreshold.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -708,7 +736,9 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                persistCurrentSettings()
+            }
         })
 
         binding.btnAutoToggle.setOnClickListener {
@@ -923,6 +953,56 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateCountsUi() {
         binding.btnOpenClips.text = getString(R.string.btn_open_clips_format, shotCount, practiceCount)
+    }
+
+    private fun restoreSavedSettings() {
+        val loaded = AppSettingsStore.load(this)
+        savedSettings = loaded
+        selectedShutter = ShutterPreset.entries.firstOrNull { it.name == loaded.shutterName }
+            ?: ShutterPreset.AUTO
+        selectedIso = IsoPreset.entries.firstOrNull { it.name == loaded.isoName }
+            ?: IsoPreset.AUTO_MATCH
+        slowMoEnabled = loaded.slowMoEnabled
+        binding.switchSlowMo.isChecked = slowMoEnabled
+
+        screenWakeMode = ScreenWakeMode.entries.firstOrNull { it.name == loaded.wakeModeName }
+            ?: ScreenWakeMode.MIN_10
+
+        val speedProg = loaded.speedSliderProgress
+        binding.seekMotionThreshold.progress = speedProg
+        val speed = speedProg / 5.0f
+        poseAnalyzer.swingTriggerSpeed = speed
+        speedThresholdScore = (speed * 12f).roundToInt()
+
+        audioThreshold = loaded.audioThreshold.toFloat()
+        binding.seekAudioThreshold.progress = loaded.audioThreshold
+    }
+
+    private fun persistCurrentSettings() {
+        val updated = AppSettings(
+            cameraId = primaryCamera?.cameraId ?: savedSettings.cameraId,
+            modeKey = selectedMode?.let { AppSettingsStore.modeStorageKey(it) } ?: savedSettings.modeKey,
+            shutterName = selectedShutter.name,
+            isoName = selectedIso.name,
+            slowMoEnabled = slowMoEnabled,
+            wakeModeName = screenWakeMode.name,
+            speedSliderProgress = binding.seekMotionThreshold.progress.coerceIn(8, 60),
+            audioThreshold = audioThreshold.roundToInt().coerceIn(10, 95)
+        )
+        savedSettings = updated
+        AppSettingsStore.save(this, updated)
+    }
+
+    private fun renderLevelIndicator() {
+        val tilt = stabilityMonitor.currentTilt
+        val absRoll = abs(tilt.rollDeg)
+        if (tilt.isLevel) {
+            binding.tvLevelIndicator.text = getString(R.string.level_ok_format, absRoll)
+            binding.tvLevelIndicator.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
+        } else {
+            binding.tvLevelIndicator.text = getString(R.string.level_tilted_format, absRoll)
+            binding.tvLevelIndicator.setTextColor(ContextCompat.getColor(this, R.color.accent_amber))
+        }
     }
 
     private fun showToast(msg: String) {

@@ -1,5 +1,33 @@
 package com.swings.lab.detection
 
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+
+data class TiltAngles(
+    val rollDeg: Float,
+    val pitchDeg: Float,
+    val isLevel: Boolean
+)
+
+object TiltMath {
+    fun computeTilt(
+        gx: Float,
+        gy: Float,
+        gz: Float,
+        levelToleranceDeg: Float = 2.5f
+    ): TiltAngles {
+        val inPlane = hypot(gx.toDouble(), gy.toDouble()).toFloat()
+        if (inPlane < 1.0f && abs(gz) < 1.0f) {
+            return TiltAngles(0f, 0f, false)
+        }
+        val rollDeg = Math.toDegrees(atan2(gx.toDouble(), gy.toDouble())).toFloat()
+        val pitchDeg = Math.toDegrees(atan2(gz.toDouble(), inPlane.toDouble())).toFloat()
+        val isLevel = inPlane >= 2.0f && abs(rollDeg) <= levelToleranceDeg
+        return TiltAngles(rollDeg = rollDeg, pitchDeg = pitchDeg, isLevel = isLevel)
+    }
+}
+
 data class StabilitySnapshot(
     val isStable: Boolean,
     val angularSpeed: Float,

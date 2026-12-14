@@ -104,6 +104,25 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/topHud" />
 
+    <!-- Horizon Leveler Pill -->
+    <TextView
+        android:id="@+id/tvLevelIndicator"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_hud_pill"
+        android:fontFamily="monospace"
+        android:paddingStart="10dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="3dp"
+        android:text="@string/level_placeholder"
+        android:textColor="@color/accent_green"
+        android:textSize="11sp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/tvSwingStatus" />
+
     <!-- Bottom Controls Panel -->
     <LinearLayout
         android:id="@+id/bottomPanel"
