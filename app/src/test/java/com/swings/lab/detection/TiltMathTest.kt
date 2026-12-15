@@ -26,4 +26,12 @@ class TiltMathTest {
         val tilt = TiltMath.computeTilt(gx = 0.1f, gy = 0.1f, gz = 9.8f)
         assertFalse(tilt.isLevel)
     }
+
+    @Test
+    fun `clockwise portrait tilt produces negative rollDeg so direct canvas rotate keeps horizon flat`() {
+        // Tilting phone clockwise ~15 deg in portrait yields gx < 0, gy > 0
+        val tilt = TiltMath.computeTilt(gx = -2.54f, gy = 9.47f, gz = 0f)
+        assertFalse(tilt.isLevel)
+        assertEquals(-15.0f, tilt.rollDeg, 0.3f)
+    }
 }

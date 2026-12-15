@@ -101,10 +101,12 @@ object SwingTrajectoryAnalyzer {
             )
         }
 
+        val smoothedFrames = PoseSmoother.smoothSequence(frames)
+
         return ClipAnalysisResult(
             durationMs = durationMs,
             slowFactor = factor,
-            frames = frames,
+            frames = smoothedFrames,
             trail = trail,
             swings = segments
         )

@@ -79,7 +79,7 @@ class HorizonLevelView @JvmOverloads constructor(
         centerDotPaint.color = activeColor
         val barHalf = w * 0.22f
         canvas.save()
-        canvas.rotate(-displayRollDeg, cx, cy)
+        canvas.rotate(displayRollDeg, cx, cy)
         canvas.drawLine(cx - barHalf, cy, cx + barHalf, cy, tiltBarPaint)
         canvas.restore()
 

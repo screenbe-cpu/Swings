@@ -55,7 +55,7 @@ object OfflineVideoPoseRunner {
             )
         }
 
-        val finalDuration = (fastFrames?.second ?: durationMs).coerceAtLeast(durationMs)
+        val finalDuration = fastFrames?.second?.takeIf { it > 0L } ?: durationMs
         val slowFactor = SwingTrajectoryAnalyzer.inferSlowFactorFromName(displayName)
         SwingTrajectoryAnalyzer.analyze(
             frames = timedFrames,
@@ -105,8 +105,11 @@ object OfflineVideoPoseRunner {
                 throw IllegalStateException("No video track found")
             }
 
-            if (durationMs <= 0L && videoFormat.containsKey(MediaFormat.KEY_DURATION)) {
-                durationMs = videoFormat.getLong(MediaFormat.KEY_DURATION) / 1000L
+            if (videoFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                val trackDurMs = videoFormat.getLong(MediaFormat.KEY_DURATION) / 1000L
+                if (trackDurMs > 0L) {
+                    durationMs = trackDurMs
+                }
             }
             if (durationMs <= 0L) {
                 return emptyList<TimedPoseFrame>() to 0L
@@ -129,6 +132,7 @@ object OfflineVideoPoseRunner {
             var inputDone = false
             var outputDone = false
             var nextSampleMs = 0L
+            var maxDecodedPtsMs = 0L
             var lastProgressMs = 0L
             var lastPct = -1
 
@@ -166,6 +170,9 @@ object OfflineVideoPoseRunner {
                 if (outIndex >= 0) {
                     val isEos = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                     val ptsMs = (bufferInfo.presentationTimeUs / 1000L).coerceAtLeast(0L)
+                    if (bufferInfo.size > 0 && ptsMs > maxDecodedPtsMs) {
+                        maxDecodedPtsMs = ptsMs
+                    }
                     val shouldSample = bufferInfo.size > 0 && ptsMs >= nextSampleMs
 
                     if (shouldSample) {
@@ -208,7 +215,7 @@ object OfflineVideoPoseRunner {
             runCatching { decoder?.release() }
             runCatching { extractor.release() }
         }
-        return frames to durationMs
+        return frames to (if (maxDecodedPtsMs > 0L) maxDecodedPtsMs else durationMs)
     }
 
     private suspend fun analyzeWithRetriever(

@@ -1,9 +1,11 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.swings.lab
 
 import android.content.Intent
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.View
 import android.view.WindowManager
@@ -15,9 +17,15 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import com.google.android.material.button.MaterialButton
 import com.swings.lab.analysis.ClipAnalysisResult
 import com.swings.lab.analysis.OfflineVideoPoseRunner
+import com.swings.lab.analysis.TimelineMapper
 import com.swings.lab.databinding.ActivityClipReviewBinding
 import com.swings.lab.detection.MlKitPoseEstimator
 import com.swings.lab.video.ClipRepository
@@ -37,10 +45,15 @@ class ClipReviewActivity : AppCompatActivity() {
     private var clips: List<SavedClipItem> = emptyList()
     private var importedClip: SavedClipItem? = null
     private var selectedIndex: Int = -1
-    private var mediaPlayer: MediaPlayer? = null
+    private var exoPlayer: ExoPlayer? = null
     private var progressJob: Job? = null
     private var analyzeJob: Job? = null
     private var isUserSeeking: Boolean = false
+    private var lastDragSeekTimeMs: Long = 0L
+
+    private var videoWidth: Int = 0
+    private var videoHeight: Int = 0
+    private var videoPixelRatio: Float = 1f
 
     private lateinit var poseEstimator: MlKitPoseEstimator
     private var currentAnalysis: ClipAnalysisResult? = null
@@ -71,6 +84,7 @@ class ClipReviewActivity : AppCompatActivity() {
 
         poseEstimator = MlKitPoseEstimator()
         setupOverlaySync()
+        setupPlayer()
         setupControls()
         loadClips()
     }
@@ -78,9 +92,11 @@ class ClipReviewActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         progressJob?.cancel()
-        if (binding.videoPlayer.isPlaying) {
-            binding.videoPlayer.pause()
-            updatePlayPauseLabel()
+        exoPlayer?.let { player ->
+            if (player.isPlaying) {
+                player.pause()
+                updatePlayPauseLabel()
+            }
         }
     }
 
@@ -88,24 +104,74 @@ class ClipReviewActivity : AppCompatActivity() {
         progressJob?.cancel()
         analyzeJob?.cancel()
         poseEstimator.close()
-        mediaPlayer = null
-        binding.videoPlayer.stopPlayback()
+        binding.playerView.player = null
+        exoPlayer?.release()
+        exoPlayer = null
         super.onDestroy()
     }
 
     private fun setupOverlaySync() {
-        binding.videoPlayer.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
-            val w = right - left
-            val h = bottom - top
-            if (w > 0 && h > 0) {
-                val lp = binding.analysisOverlay.layoutParams
-                if (lp.width != w || lp.height != h) {
-                    lp.width = w
-                    lp.height = h
-                    binding.analysisOverlay.layoutParams = lp
+        binding.videoContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            syncOverlayBounds()
+        }
+    }
+
+    private fun syncOverlayBounds() {
+        val cw = binding.videoContainer.width
+        val ch = binding.videoContainer.height
+        if (cw <= 0 || ch <= 0 || videoWidth <= 0 || videoHeight <= 0) return
+
+        val videoAspect = (videoWidth.toFloat() * videoPixelRatio) / videoHeight.toFloat()
+        val containerAspect = cw.toFloat() / ch.toFloat()
+        val targetW: Int
+        val targetH: Int
+        if (videoAspect > containerAspect) {
+            targetW = cw
+            targetH = (cw / videoAspect).toInt().coerceAtLeast(1)
+        } else {
+            targetH = ch
+            targetW = (ch * videoAspect).toInt().coerceAtLeast(1)
+        }
+
+        val lp = binding.analysisOverlay.layoutParams
+        if (lp.width != targetW || lp.height != targetH) {
+            lp.width = targetW
+            lp.height = targetH
+            binding.analysisOverlay.layoutParams = lp
+        }
+    }
+
+    private fun setupPlayer() {
+        val player = ExoPlayer.Builder(this)
+            .setSeekParameters(SeekParameters.EXACT)
+            .build()
+        player.repeatMode = Player.REPEAT_MODE_ONE
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    val dur = player.duration.takeIf { it > 0L } ?: 1L
+                    binding.seekVideo.max = dur.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    updateTimeLabel(pos, dur)
+                    startProgressLoop()
                 }
             }
-        }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    videoWidth = videoSize.width
+                    videoHeight = videoSize.height
+                    videoPixelRatio = videoSize.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
+                    syncOverlayBounds()
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                updatePlayPauseLabel()
+            }
+        })
+        binding.playerView.player = player
+        exoPlayer = player
     }
 
     private fun setupControls() {
@@ -135,10 +201,11 @@ class ClipReviewActivity : AppCompatActivity() {
 
         binding.btnPlayPause.setOnClickListener {
             if (clips.isEmpty()) return@setOnClickListener
-            if (binding.videoPlayer.isPlaying) {
-                binding.videoPlayer.pause()
+            val player = exoPlayer ?: return@setOnClickListener
+            if (player.isPlaying) {
+                player.pause()
             } else {
-                binding.videoPlayer.start()
+                player.play()
             }
             updatePlayPauseLabel()
         }
@@ -150,13 +217,7 @@ class ClipReviewActivity : AppCompatActivity() {
             speedIndex = (speedIndex + 1) % speedPresets.size
             val speed = speedPresets[speedIndex]
             binding.btnPlaybackSpeed.text = "${speed}x"
-            mediaPlayer?.let { mp ->
-                runCatching {
-                    val wasPlaying = binding.videoPlayer.isPlaying
-                    mp.playbackParams = mp.playbackParams.setSpeed(speed)
-                    if (!wasPlaying) binding.videoPlayer.pause()
-                }
-            }
+            exoPlayer?.setPlaybackSpeed(speed)
         }
 
         binding.btnImportVideo.setOnClickListener {
@@ -186,32 +247,40 @@ class ClipReviewActivity : AppCompatActivity() {
         binding.seekVideo.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
-                    seekPrecise(progress)
+                    val targetMs = progress.toLong()
+                    val dur = exoPlayer?.duration?.takeIf { it > 0L } ?: 1L
+                    binding.analysisOverlay.setCurrentPositionMs(mapToAnalysisMs(targetMs))
+                    updateTimeLabel(targetMs, dur)
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastDragSeekTimeMs >= 80L) {
+                        lastDragSeekTimeMs = now
+                        exoPlayer?.seekTo(targetMs)
+                    }
                 }
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) {
                 isUserSeeking = true
+                exoPlayer?.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             }
 
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 isUserSeeking = false
+                val player = exoPlayer ?: return
+                val targetMs = (seekBar?.progress ?: 0).toLong()
+                player.setSeekParameters(SeekParameters.EXACT)
+                player.seekTo(targetMs)
+                val dur = player.duration.takeIf { it > 0L } ?: 1L
+                binding.analysisOverlay.setCurrentPositionMs(mapToAnalysisMs(targetMs))
+                updateTimeLabel(targetMs, dur)
             }
         })
+    }
 
-        binding.videoPlayer.setOnPreparedListener { mp ->
-            mediaPlayer = mp
-            mp.isLooping = true
-            val speed = speedPresets[speedIndex]
-            runCatching {
-                mp.playbackParams = mp.playbackParams.setSpeed(speed)
-            }
-            val duration = mp.duration.coerceAtLeast(1)
-            binding.seekVideo.max = duration
-            binding.videoPlayer.start()
-            updatePlayPauseLabel()
-            startProgressLoop()
-        }
+    private fun mapToAnalysisMs(playerPosMs: Long): Long {
+        val analysis = currentAnalysis ?: return playerPosMs.coerceAtLeast(0L)
+        val playerDur = exoPlayer?.duration?.takeIf { it > 0L } ?: analysis.durationMs
+        return TimelineMapper.mapPlayerToAnalysisMs(playerPosMs, playerDur, analysis.durationMs)
     }
 
     private fun runAiAnalysis(clip: SavedClipItem) {
@@ -233,7 +302,7 @@ class ClipReviewActivity : AppCompatActivity() {
                 )
                 currentAnalysis = result
                 binding.analysisOverlay.setAnalysis(result)
-                binding.analysisOverlay.setCurrentPositionMs(binding.videoPlayer.currentPosition.toLong())
+                binding.analysisOverlay.setCurrentPositionMs(mapToAnalysisMs(exoPlayer?.currentPosition ?: 0L))
 
                 val firstSwing = result.swings.firstOrNull()
                 if (firstSwing != null) {
@@ -287,8 +356,8 @@ class ClipReviewActivity : AppCompatActivity() {
                     ).show()
                     loadClips()
                 } else {
-                    val dur = binding.videoPlayer.duration.toLong().coerceAtLeast(1000L)
-                    val cur = binding.videoPlayer.currentPosition.toLong()
+                    val dur = exoPlayer?.duration?.takeIf { it > 0L } ?: clip.durationMs.coerceAtLeast(1000L)
+                    val cur = (exoPlayer?.currentPosition ?: 0L).coerceAtLeast(0L)
                     val startMs = (cur - 2000L).coerceAtLeast(0L)
                     val endMs = (cur + 2000L).coerceAtMost(dur)
                     val outName = "TRIM_${stamp}.mp4"
@@ -331,8 +400,11 @@ class ClipReviewActivity : AppCompatActivity() {
             currentAnalysis = null
             binding.analysisOverlay.setAnalysis(null)
             binding.tvAnalysisSummary.visibility = View.GONE
-            binding.videoPlayer.stopPlayback()
-            binding.videoPlayer.visibility = View.GONE
+            exoPlayer?.let {
+                it.stop()
+                it.clearMediaItems()
+            }
+            binding.playerView.visibility = View.GONE
             binding.tvEmptyClips.visibility = View.VISIBLE
             binding.tvClipTitle.text = getString(R.string.review_title_empty)
             binding.btnDeleteClip.isEnabled = false
@@ -344,7 +416,7 @@ class ClipReviewActivity : AppCompatActivity() {
             return
         }
 
-        binding.videoPlayer.visibility = View.VISIBLE
+        binding.playerView.visibility = View.VISIBLE
         binding.tvEmptyClips.visibility = View.GONE
         binding.btnDeleteClip.isEnabled = true
         binding.btnAnalyzeClip.isEnabled = true
@@ -393,10 +465,18 @@ class ClipReviewActivity : AppCompatActivity() {
         binding.analysisOverlay.setAnalysis(null)
         binding.tvAnalysisSummary.visibility = View.GONE
         binding.btnTrimOrSplit.text = getString(R.string.btn_trim_clip)
+        binding.seekVideo.progress = 0
+        videoWidth = 0
+        videoHeight = 0
+        videoPixelRatio = 1f
         highlightSelectedChip()
 
-        mediaPlayer = null
-        binding.videoPlayer.setVideoURI(clip.uri)
+        exoPlayer?.let { player ->
+            player.setMediaItem(MediaItem.fromUri(clip.uri))
+            player.setPlaybackSpeed(speedPresets[speedIndex])
+            player.prepare()
+            player.playWhenReady = true
+        }
     }
 
     private fun highlightSelectedChip() {
@@ -417,41 +497,32 @@ class ClipReviewActivity : AppCompatActivity() {
     }
 
     private fun stepByMs(deltaMs: Int) {
+        val player = exoPlayer ?: return
         if (clips.isEmpty()) return
-        if (binding.videoPlayer.isPlaying) {
-            binding.videoPlayer.pause()
+        if (player.isPlaying) {
+            player.pause()
             updatePlayPauseLabel()
         }
-        val dur = binding.videoPlayer.duration.coerceAtLeast(1)
-        val target = (binding.videoPlayer.currentPosition + deltaMs).coerceIn(0, dur)
-        seekPrecise(target)
-    }
-
-    private fun seekPrecise(targetMs: Int) {
-        val mp = mediaPlayer
-        if (mp != null) {
-            runCatching {
-                mp.seekTo(targetMs.toLong(), MediaPlayer.SEEK_CLOSEST)
-            }.onFailure {
-                binding.videoPlayer.seekTo(targetMs)
-            }
-        } else {
-            binding.videoPlayer.seekTo(targetMs)
-        }
-        binding.seekVideo.progress = targetMs
-        binding.analysisOverlay.setCurrentPositionMs(targetMs.toLong())
-        updateTimeLabel(targetMs, binding.videoPlayer.duration.coerceAtLeast(1))
+        player.setSeekParameters(SeekParameters.EXACT)
+        val dur = player.duration.takeIf { it > 0L } ?: 1L
+        val target = (player.currentPosition + deltaMs.toLong()).coerceIn(0L, dur)
+        player.seekTo(target)
+        binding.seekVideo.progress = target.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        binding.analysisOverlay.setCurrentPositionMs(mapToAnalysisMs(target))
+        updateTimeLabel(target, dur)
     }
 
     private fun startProgressLoop() {
         progressJob?.cancel()
         progressJob = lifecycleScope.launch {
             while (isActive) {
-                if (!isUserSeeking && binding.videoPlayer.visibility == View.VISIBLE) {
-                    val pos = binding.videoPlayer.currentPosition.coerceAtLeast(0)
-                    val dur = binding.videoPlayer.duration.coerceAtLeast(1)
-                    binding.seekVideo.progress = pos
-                    binding.analysisOverlay.setCurrentPositionMs(pos.toLong())
+                val player = exoPlayer
+                if (!isUserSeeking && player != null && binding.playerView.visibility == View.VISIBLE) {
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    val dur = player.duration.takeIf { it > 0L } ?: 1L
+                    binding.seekVideo.max = dur.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    binding.seekVideo.progress = pos.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    binding.analysisOverlay.setCurrentPositionMs(mapToAnalysisMs(pos))
                     updateTimeLabel(pos, dur)
                 }
                 delay(33L)
@@ -471,13 +542,13 @@ class ClipReviewActivity : AppCompatActivity() {
         return uri.lastPathSegment ?: "imported_video.mp4"
     }
 
-    private fun updateTimeLabel(posMs: Int, durMs: Int) {
+    private fun updateTimeLabel(posMs: Long, durMs: Long) {
         binding.tvVideoTime.text = String.format("%.1fs / %.1fs", posMs / 1000.0, durMs / 1000.0)
     }
 
     private fun updatePlayPauseLabel() {
         binding.btnPlayPause.text = getString(
-            if (binding.videoPlayer.isPlaying) R.string.btn_pause else R.string.btn_play
+            if (exoPlayer?.isPlaying == true) R.string.btn_pause else R.string.btn_play
         )
     }
 }
