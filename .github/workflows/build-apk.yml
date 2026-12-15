@@ -53,7 +53,13 @@ jobs:
           keytool -list -v -keystore .keystore/swings-debug.keystore -storepass android | grep -E "Alias|SHA256"
 
       - name: Run Unit Tests
-        run: gradle testDebugUnitTest --stacktrace
+        run: |
+          set -o pipefail
+          gradle testDebugUnitTest --stacktrace 2>&1 | tee test.log || {
+            ERR=$(grep -E "^e: |FAILURE:|FAILED$|Caused by:" test.log | head -n 15 | tr '\n' ' ')
+            echo "::error::Unit test/compile failed: ${ERR}"
+            exit 1
+          }
 
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace

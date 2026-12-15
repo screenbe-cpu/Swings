@@ -1,6 +1,5 @@
 package com.swings.lab.analysis
 
-import com.swings.lab.detection.PoseFrame
 import com.swings.lab.detection.PosePoint
 import kotlin.math.hypot
 
