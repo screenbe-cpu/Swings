@@ -1,6 +1,7 @@
 package com.swings.lab.detection
 
 import android.graphics.Bitmap
+import android.media.Image
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.pose.Pose
 import com.google.mlkit.vision.pose.PoseDetection
@@ -21,14 +22,36 @@ class MlKitPoseEstimator {
     suspend fun estimate(bitmap: Bitmap, timestampMs: Long): PoseFrame? {
         if (bitmap.width <= 0 || bitmap.height <= 0) return null
         val image = InputImage.fromBitmap(bitmap, 0)
-        val w = bitmap.width.toFloat()
-        val h = bitmap.height.toFloat()
+        return processInputImage(image, timestampMs, bitmap.width.toFloat(), bitmap.height.toFloat())
+    }
 
+    suspend fun estimateFromMediaImage(
+        mediaImage: Image,
+        rotationDegrees: Int,
+        timestampMs: Long
+    ): PoseFrame? {
+        if (mediaImage.width <= 0 || mediaImage.height <= 0) return null
+        val image = InputImage.fromMediaImage(mediaImage, rotationDegrees)
+        val uprightW = if (rotationDegrees % 180 != 0) mediaImage.height.toFloat() else mediaImage.width.toFloat()
+        val uprightH = if (rotationDegrees % 180 != 0) mediaImage.width.toFloat() else mediaImage.height.toFloat()
+        return processInputImage(image, timestampMs, uprightW, uprightH)
+    }
+
+    fun close() {
+        runCatching { detector.close() }
+    }
+
+    private suspend fun processInputImage(
+        image: InputImage,
+        timestampMs: Long,
+        uprightW: Float,
+        uprightH: Float
+    ): PoseFrame? {
         return suspendCancellableCoroutine { cont ->
             detector.process(image)
                 .addOnSuccessListener { pose ->
                     if (cont.isActive) {
-                        cont.resume(toPoseFrame(pose, timestampMs, w, h))
+                        cont.resume(toPoseFrame(pose, timestampMs, uprightW, uprightH))
                     }
                 }
                 .addOnFailureListener {
@@ -37,10 +60,6 @@ class MlKitPoseEstimator {
                     }
                 }
         }
-    }
-
-    fun close() {
-        runCatching { detector.close() }
     }
 
     private fun toPoseFrame(pose: Pose, timestampMs: Long, w: Float, h: Float): PoseFrame? {

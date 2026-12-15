@@ -454,7 +454,7 @@ class ClipReviewActivity : AppCompatActivity() {
                     binding.analysisOverlay.setCurrentPositionMs(pos.toLong())
                     updateTimeLabel(pos, dur)
                 }
-                delay(50L)
+                delay(33L)
             }
         }
     }

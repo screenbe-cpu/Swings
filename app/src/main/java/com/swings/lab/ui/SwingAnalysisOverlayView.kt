@@ -9,10 +9,10 @@ import android.view.View
 import androidx.core.content.ContextCompat
 import com.swings.lab.R
 import com.swings.lab.analysis.ClipAnalysisResult
+import com.swings.lab.analysis.PoseInterpolator
 import com.swings.lab.analysis.TrailPhase
 import com.swings.lab.detection.PoseFrame
 import com.swings.lab.detection.PosePoint
-import kotlin.math.abs
 
 class SwingAnalysisOverlayView @JvmOverloads constructor(
     context: Context,
@@ -112,10 +112,10 @@ class SwingAnalysisOverlayView @JvmOverloads constructor(
             canvas.drawLine(prev.x * w, prev.y * h, cur.x * w, cur.y * h, paint)
         }
 
-        // 3. Draw nearest skeleton frame within +-220ms
-        val nearest = res.frames.minByOrNull { abs(it.videoTimeMs - currentPosMs) }
-        if (nearest != null && abs(nearest.videoTimeMs - currentPosMs) <= 220L) {
-            drawSkeleton(canvas, nearest.frame, w, h)
+        // 3. Draw smoothly interpolated skeleton at currentPosMs
+        val interpolated = PoseInterpolator.interpolateAt(res.frames, currentPosMs)
+        if (interpolated != null) {
+            drawSkeleton(canvas, interpolated, w, h)
         }
     }
 

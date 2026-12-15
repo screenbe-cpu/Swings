@@ -59,7 +59,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -480,9 +479,7 @@ class MainActivity : AppCompatActivity() {
             var tickCount = 0
             while (isActive && isPipelineActive) {
                 tickCount++
-                if (tickCount % 3 == 0) {
-                    renderLevelIndicator()
-                }
+                renderLevelIndicator()
                 if (tickCount % 8 == 0) {
                     refreshScreenWakeFlag()
                 }
@@ -994,15 +991,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderLevelIndicator() {
-        val tilt = stabilityMonitor.currentTilt
-        val absRoll = abs(tilt.rollDeg)
-        if (tilt.isLevel) {
-            binding.tvLevelIndicator.text = getString(R.string.level_ok_format, absRoll)
-            binding.tvLevelIndicator.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
-        } else {
-            binding.tvLevelIndicator.text = getString(R.string.level_tilted_format, absRoll)
-            binding.tvLevelIndicator.setTextColor(ContextCompat.getColor(this, R.color.accent_amber))
-        }
+        binding.horizonLevelView.updateTilt(stabilityMonitor.currentTilt)
     }
 
     private fun showToast(msg: String) {
