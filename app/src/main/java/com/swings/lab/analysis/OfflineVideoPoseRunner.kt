@@ -87,6 +87,7 @@ object OfflineVideoPoseRunner {
         var decoder: MediaCodec? = null
         val frames = mutableListOf<TimedPoseFrame>()
         var durationMs = initialDurationMs
+        var maxDecodedPtsMs = 0L
 
         try {
             extractor.setDataSource(context, uri, null)
@@ -132,7 +133,6 @@ object OfflineVideoPoseRunner {
             var inputDone = false
             var outputDone = false
             var nextSampleMs = 0L
-            var maxDecodedPtsMs = 0L
             var lastProgressMs = 0L
             var lastPct = -1
 
