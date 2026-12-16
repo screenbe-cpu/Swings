@@ -106,4 +106,75 @@ class SwingTrajectoryAnalyzerTest {
         assertEquals(2, result.swings.size)
         assertTrue(result.swings[1].videoStartMs > result.swings[0].videoEndMs)
     }
+
+    @Test
+    fun `detects post-zoom swing starting immediately without static address hold`() {
+        val frames = mutableListOf<TimedPoseFrame>()
+        var t = 0L
+        // Shaky/zoom frames instead of calm address
+        for ((wx, wy) in listOf(0.0f to 0.90f, -0.30f to 0.72f, 0.12f to 0.96f)) {
+            frames.add(makeTimedPose(t, wx, wy))
+            t += 90L
+        }
+        for ((wx, wy) in listOf(-0.35f to 0.65f, -0.65f to 0.15f, -0.80f to -0.35f)) {
+            frames.add(makeTimedPose(t, wx, wy))
+            t += 100L
+        }
+        for ((wx, wy) in listOf(-0.45f to 0.35f, 0.15f to 0.80f, 0.65f to 0.10f, 0.85f to -0.30f)) {
+            frames.add(makeTimedPose(t, wx, wy))
+            t += 80L
+        }
+        repeat(4) {
+            frames.add(makeTimedPose(t, 0.85f, -0.30f))
+            t += 100L
+        }
+
+        val result = SwingTrajectoryAnalyzer.analyze(frames, durationMs = t, slowFactor = 1.0)
+        assertEquals(1, result.swings.size)
+    }
+
+    @Test
+    fun `detects unlabeled 4x slow-motion clip via peak-arc fallback when slowFactor is 1_0`() {
+        val frames = mutableListOf<TimedPoseFrame>()
+        var t = 0L
+        repeat(6) {
+            frames.add(makeTimedPose(t, 0f, 0.90f))
+            t += 300L
+        }
+        for (i in 1..10) {
+            val f = i / 10f
+            frames.add(makeTimedPose(t, -0.85f * f, 0.90f - 1.35f * f))
+            t += 300L
+        }
+        for (i in 1..8) {
+            val f = i / 8f
+            val rx = -0.85f + 1.70f * f
+            val ry = -0.45f + 1.30f * kotlin.math.sin(Math.PI * f).toFloat()
+            frames.add(makeTimedPose(t, rx, ry))
+            t += 300L
+        }
+        repeat(6) {
+            frames.add(makeTimedPose(t, 0.85f, -0.35f))
+            t += 300L
+        }
+
+        val result = SwingTrajectoryAnalyzer.analyze(frames, durationMs = t, slowFactor = 1.0)
+        assertEquals(1, result.swings.size)
+        assertTrue(result.trail.any { it.phase == TrailPhase.DOWNSWING })
+    }
+
+    @Test
+    fun `does not falsely detect swing in standing or waggling clip`() {
+        val frames = mutableListOf<TimedPoseFrame>()
+        var t = 0L
+        for (i in 0 until 40) {
+            val rx = if (i % 4 == 0) -0.12f else 0.12f
+            val ry = if (i % 3 == 0) 0.82f else 0.92f
+            frames.add(makeTimedPose(t, rx, ry))
+            t += 100L
+        }
+
+        val result = SwingTrajectoryAnalyzer.analyze(frames, durationMs = t, slowFactor = 1.0)
+        assertEquals(0, result.swings.size)
+    }
 }

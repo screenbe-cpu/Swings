@@ -1,5 +1,6 @@
 package com.swings.lab.detection
 
+import kotlin.math.abs
 import kotlin.math.hypot
 
 data class PosePoint(
@@ -78,6 +79,8 @@ class PoseSwingAnalyzer(
     private var swingPeakSpeed: Float = 0f
     private var swingMaxExcursion: Float = 0f
     private var minRelYDuringSwing: Float = Float.MAX_VALUE
+    private var topRelX: Float = 0f
+    private var addressNoiseFrames: Int = 0
     private var topQuietStartMs: Long = -1L
     private var quietFinishStartMs: Long = -1L
     private var cooldownUntilMs: Long = -1L
@@ -90,14 +93,24 @@ class PoseSwingAnalyzer(
         prevTimestampMs = 0L
         missingFrames = 0
         addressStillStartMs = -1L
+        addressNoiseFrames = 0
         swingStartMs = -1L
         swingPeakMs = -1L
         swingPeakSpeed = 0f
         swingMaxExcursion = 0f
         minRelYDuringSwing = Float.MAX_VALUE
+        topRelX = 0f
         topQuietStartMs = -1L
         quietFinishStartMs = -1L
         cooldownUntilMs = -1L
+    }
+
+    fun flush(endTimestampMs: Long = prevTimestampMs): PoseSwingEvent? {
+        if (state == PoseSwingState.DOWNSWING && swingStartMs >= 0L) {
+            val elapsed = (endTimestampMs - swingStartMs).coerceAtLeast(0L)
+            return tryCompleteSwing(endTimestampMs, elapsed, fromDownswing = true)
+        }
+        return null
     }
 
     fun update(frame: PoseFrame?): PoseUpdate {
@@ -107,6 +120,22 @@ class PoseSwingAnalyzer(
         if (normalized == null) {
             missingFrames++
             if (missingFrames >= 4) {
+                val panElapsed = (nowMs - swingStartMs).coerceAtLeast(0L)
+                val canSalvage = state == PoseSwingState.DOWNSWING ||
+                    (state == PoseSwingState.BACKSWING &&
+                        (addressRelY - minRelYDuringSwing) >= 0.28f &&
+                        abs(smoothRelX - topRelX) >= 0.45f)
+                if (canSalvage && swingStartMs >= 0L) {
+                    val saved = tryCompleteSwing(nowMs, panElapsed, fromDownswing = true)
+                    if (saved != null) {
+                        return PoseUpdate(
+                            state = state,
+                            handSpeedScore = 0f,
+                            completedSwing = saved,
+                            hasPerson = false
+                        )
+                    }
+                }
                 reset()
             }
             return PoseUpdate(
@@ -151,7 +180,8 @@ class PoseSwingAnalyzer(
             }
 
             PoseSwingState.TRACKING -> {
-                if (smoothRelY >= 0.30f && handSpeed <= addressSpeedLimit) {
+                if (smoothRelY >= 0.25f && handSpeed <= addressSpeedLimit) {
+                    addressNoiseFrames = 0
                     if (addressStillStartMs < 0L) {
                         addressStillStartMs = nowMs
                     } else if (nowMs - addressStillStartMs >= addressHoldMs) {
@@ -159,8 +189,15 @@ class PoseSwingAnalyzer(
                         addressRelX = smoothRelX
                         addressRelY = smoothRelY
                     }
+                } else if (smoothRelY >= 0.25f &&
+                    handSpeed <= addressSpeedLimit * 1.5f &&
+                    addressStillStartMs >= 0L &&
+                    addressNoiseFrames < 1
+                ) {
+                    addressNoiseFrames++
                 } else {
                     addressStillStartMs = -1L
+                    addressNoiseFrames = 0
                 }
             }
 
@@ -174,11 +211,13 @@ class PoseSwingAnalyzer(
                     swingPeakSpeed = handSpeed
                     swingMaxExcursion = excursion
                     minRelYDuringSwing = smoothRelY
+                    topRelX = smoothRelX
                     topQuietStartMs = -1L
                     quietFinishStartMs = -1L
                 } else if (smoothRelY < 0.15f && handSpeed <= addressSpeedLimit) {
                     state = PoseSwingState.TRACKING
                     addressStillStartMs = -1L
+                    addressNoiseFrames = 0
                 } else if (handSpeed <= addressSpeedLimit * 0.6f) {
                     addressRelX = 0.9f * addressRelX + 0.1f * smoothRelX
                     addressRelY = 0.9f * addressRelY + 0.1f * smoothRelY
@@ -196,14 +235,16 @@ class PoseSwingAnalyzer(
                 }
                 if (smoothRelY < minRelYDuringSwing) {
                     minRelYDuringSwing = smoothRelY
+                    topRelX = smoothRelX
                 }
 
                 val elapsed = nowMs - swingStartMs
-                val reachedTop = (addressRelY - minRelYDuringSwing) >= 0.35f
+                val reachedTop = (addressRelY - minRelYDuringSwing) >= 0.28f
                 val downswingDrop = smoothRelY - minRelYDuringSwing
                 val quietThreshold = swingTriggerSpeed * 0.40f
+                val crossBodyReversal = abs(smoothRelX - topRelX) >= 0.55f && swingPeakSpeed >= swingTriggerSpeed * 0.70f
 
-                if (reachedTop && downswingDrop >= 0.25f) {
+                if (reachedTop && (downswingDrop >= 0.18f || crossBodyReversal)) {
                     // Golfer reversed from top of backswing into downswing
                     state = PoseSwingState.DOWNSWING
                     quietFinishStartMs = -1L
@@ -211,6 +252,7 @@ class PoseSwingAnalyzer(
                 } else if (elapsed >= maxSwingDurationMs) {
                     state = PoseSwingState.TRACKING
                     addressStillStartMs = -1L
+                    addressNoiseFrames = 0
                 } else if (handSpeed < quietThreshold) {
                     if (topQuietStartMs < 0L) {
                         topQuietStartMs = nowMs
@@ -221,6 +263,7 @@ class PoseSwingAnalyzer(
                         if (quietElapsed >= topPauseTimeoutMs) {
                             state = PoseSwingState.TRACKING
                             addressStillStartMs = -1L
+                            addressNoiseFrames = 0
                         }
                     } else if (quietElapsed >= chipFinishHoldMs) {
                         // Short chip/pitch shot that never raised hands high
@@ -262,6 +305,7 @@ class PoseSwingAnalyzer(
                 if (nowMs >= cooldownUntilMs) {
                     state = PoseSwingState.TRACKING
                     addressStillStartMs = -1L
+                    addressNoiseFrames = 0
                 }
             }
         }
@@ -295,31 +339,34 @@ class PoseSwingAnalyzer(
         } else {
             state = PoseSwingState.TRACKING
             addressStillStartMs = -1L
+            addressNoiseFrames = 0
             null
         }
     }
 
-    private fun extractNormalizedHands(frame: PoseFrame): Pair<Float, Float>? {
-        val shoulder = averagePoints(frame.leftShoulder, frame.rightShoulder, 0.35f) ?: return null
-        val hip = averagePoints(frame.leftHip, frame.rightHip, 0.35f) ?: return null
-        val wrist = averagePoints(frame.leftWrist, frame.rightWrist, 0.30f) ?: return null
+    companion object {
+        fun extractNormalizedHands(frame: PoseFrame): Pair<Float, Float>? {
+            val shoulder = averagePoints(frame.leftShoulder, frame.rightShoulder, 0.35f) ?: return null
+            val hip = averagePoints(frame.leftHip, frame.rightHip, 0.35f) ?: return null
+            val wrist = averagePoints(frame.leftWrist, frame.rightWrist, 0.30f) ?: return null
 
-        val torsoHeight = hypot(hip.first - shoulder.first, hip.second - shoulder.second)
-        if (torsoHeight < 0.06f) return null
+            val torsoHeight = hypot(hip.first - shoulder.first, hip.second - shoulder.second)
+            if (torsoHeight < 0.025f) return null
 
-        val relX = (wrist.first - shoulder.first) / torsoHeight
-        val relY = (wrist.second - shoulder.second) / torsoHeight
-        return relX to relY
-    }
+            val relX = (wrist.first - shoulder.first) / torsoHeight
+            val relY = (wrist.second - shoulder.second) / torsoHeight
+            return relX to relY
+        }
 
-    private fun averagePoints(a: PosePoint?, b: PosePoint?, minConf: Float): Pair<Float, Float>? {
-        val validA = a != null && a.confidence >= minConf
-        val validB = b != null && b.confidence >= minConf
-        return when {
-            validA && validB -> ((a!!.x + b!!.x) * 0.5f) to ((a.y + b.y) * 0.5f)
-            validA -> a!!.x to a.y
-            validB -> b!!.x to b.y
-            else -> null
+        private fun averagePoints(a: PosePoint?, b: PosePoint?, minConf: Float): Pair<Float, Float>? {
+            val validA = a != null && a.confidence >= minConf
+            val validB = b != null && b.confidence >= minConf
+            return when {
+                validA && validB -> ((a!!.x + b!!.x) * 0.5f) to ((a.y + b.y) * 0.5f)
+                validA -> a!!.x to a.y
+                validB -> b!!.x to b.y
+                else -> null
+            }
         }
     }
 }

@@ -206,4 +206,120 @@ class PoseSwingAnalyzerTest {
         }
         assertEquals(PoseSwingState.TRACKING, analyzer.state)
     }
+
+    @Test
+    fun `detects distant tee-box golfer with small torso height 0_04f`() {
+        val analyzer = PoseSwingAnalyzer()
+        fun distantPose(timestampMs: Long, relWristX: Float, relWristY: Float): PoseFrame {
+            val torso = 0.04f
+            val sx = 0.50f
+            val sy = 0.42f
+            return PoseFrame(
+                timestampMs = timestampMs,
+                leftShoulder = PosePoint(sx - 0.012f, sy, 0.90f),
+                rightShoulder = PosePoint(sx + 0.012f, sy, 0.90f),
+                leftHip = PosePoint(sx - 0.01f, sy + torso, 0.90f),
+                rightHip = PosePoint(sx + 0.01f, sy + torso, 0.90f),
+                leftWrist = PosePoint(sx + relWristX * torso, sy + relWristY * torso, 0.90f),
+                rightWrist = PosePoint(sx + relWristX * torso, sy + relWristY * torso, 0.90f)
+            )
+        }
+
+        var t = 0L
+        repeat(8) {
+            analyzer.update(distantPose(t, 0f, 0.90f))
+            t += 100L
+        }
+        assertEquals(PoseSwingState.ADDRESS_READY, analyzer.state)
+
+        var detected: PoseSwingEvent? = null
+        val swingPath = listOf(
+            -0.35f to 0.65f,
+            -0.65f to 0.15f,
+            -0.80f to -0.35f,
+            -0.45f to 0.35f,
+            0.15f to 0.80f,
+            0.65f to 0.10f,
+            0.85f to -0.30f
+        )
+        for ((wx, wy) in swingPath) {
+            val upd = analyzer.update(distantPose(t, wx, wy))
+            if (upd.completedSwing != null) detected = upd.completedSwing
+            t += 80L
+        }
+        repeat(9) {
+            val upd = analyzer.update(distantPose(t, 0.85f, -0.30f))
+            if (upd.completedSwing != null) detected = upd.completedSwing
+            t += 100L
+        }
+        assertNotNull("Expected distant golfer swing (torso=0.04) to be detected", detected)
+    }
+
+    @Test
+    fun `salvages swing when camera pans away immediately after follow-through`() {
+        val analyzer = PoseSwingAnalyzer()
+        var t = 0L
+        repeat(8) {
+            analyzer.update(makePose(t, 0f, 0.90f))
+            t += 100L
+        }
+        assertEquals(PoseSwingState.ADDRESS_READY, analyzer.state)
+
+        var detected: PoseSwingEvent? = null
+        val swingPath = listOf(
+            -0.35f to 0.65f,
+            -0.65f to 0.15f,
+            -0.80f to -0.35f,
+            -0.45f to 0.35f,
+            0.15f to 0.80f,
+            0.65f to 0.10f,
+            0.85f to -0.30f
+        )
+        for ((wx, wy) in swingPath) {
+            val upd = analyzer.update(makePose(t, wx, wy))
+            if (upd.completedSwing != null) detected = upd.completedSwing
+            t += 80L
+        }
+
+        // Camera pans away immediately: golfer disappears for 4 frames with no finish hold
+        repeat(4) {
+            val upd = analyzer.update(PoseFrame(timestampMs = t))
+            if (upd.completedSwing != null) detected = upd.completedSwing
+            t += 100L
+        }
+        assertNotNull("Expected swing to be salvaged before reset when camera pans away", detected)
+    }
+
+    @Test
+    fun `detects behind-right occluded impact via cross-body horizontal reversal`() {
+        val analyzer = PoseSwingAnalyzer()
+        var t = 0L
+        repeat(8) {
+            analyzer.update(makePose(t, 0f, 0.90f))
+            t += 100L
+        }
+        assertEquals(PoseSwingState.ADDRESS_READY, analyzer.state)
+
+        for ((wx, wy) in listOf(-0.35f to 0.65f, -0.65f to 0.15f, -0.80f to -0.35f, -0.82f to -0.40f)) {
+            analyzer.update(makePose(t, wx, wy))
+            t += 100L
+        }
+        assertEquals(PoseSwingState.BACKSWING, analyzer.state)
+
+        // Low-swing/impact frames occluded; hands reappear horizontally across body with < 0.18 drop
+        var detected: PoseSwingEvent? = null
+        val occludedFollow = listOf(0.65f to -0.25f, 0.85f to -0.30f)
+        for ((wx, wy) in occludedFollow) {
+            val upd = analyzer.update(makePose(t, wx, wy))
+            if (upd.completedSwing != null) detected = upd.completedSwing
+            t += 80L
+        }
+        repeat(9) {
+            val upd = analyzer.update(makePose(t, 0.85f, -0.30f))
+            if (upd.completedSwing != null) detected = upd.completedSwing
+            t += 100L
+        }
+
+        assertNotNull("Expected occluded impact swing to be detected via cross-body reversal", detected)
+    }
 }
