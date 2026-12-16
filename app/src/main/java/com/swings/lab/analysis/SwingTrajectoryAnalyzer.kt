@@ -42,7 +42,11 @@ data class ClipAnalysisResult(
     val slowFactor: Double,
     val frames: List<TimedPoseFrame>,
     val trail: List<WristTrailPoint>,
-    val swings: List<AnalyzedSwingSegment>
+    val swings: List<AnalyzedSwingSegment>,
+    val validHandFrames: Int = 0,
+    val peakHandSpeed: Float = 0f,
+    val peakExcursion: Float = 0f,
+    val peakVerticalLift: Float = 0f
 )
 
 object SwingTrajectoryAnalyzer {
@@ -68,10 +72,12 @@ object SwingTrajectoryAnalyzer {
 
         val factor = if (slowFactor <= 0.0) 1.0 else slowFactor
         val analyzer = PoseSwingAnalyzer(
-            swingTriggerSpeed = (triggerSpeed * 0.80f).coerceAtLeast(1.8f),
-            addressSpeedLimit = 1.65f,
-            addressHoldMs = 250L,
-            finishHoldMs = 350L
+            swingTriggerSpeed = (triggerSpeed * 0.75f).coerceAtLeast(1.65f),
+            addressSpeedLimit = 1.75f,
+            addressHoldMs = 200L,
+            finishHoldMs = 300L,
+            minExcursionTorso = 0.48f,
+            allowLooseFallback = true
         )
         val rawEvents = mutableListOf<PoseSwingEvent>()
 
@@ -88,8 +94,10 @@ object SwingTrajectoryAnalyzer {
         if (lastRealMs >= 0L) {
             analyzer.flush(lastRealMs)?.let { rawEvents.add(it) }
         }
+
+        val samples = extractNormalizedSamples(frames, factor)
         if (rawEvents.isEmpty()) {
-            detectOfflineArcFallback(frames, factor)?.let { rawEvents.add(it) }
+            detectOfflineArcFallback(samples)?.let { rawEvents.add(it) }
         }
 
         val segments = rawEvents.map { ev ->
@@ -114,13 +122,34 @@ object SwingTrajectoryAnalyzer {
         }
 
         val smoothedFrames = PoseSmoother.smoothSequence(frames)
+        val diagPeakSpeed = samples.maxOfOrNull { it.speed } ?: 0f
+        var diagPeakExc = 0f
+        var diagPeakLift = 0f
+        if (samples.isNotEmpty()) {
+            val step = (samples.size / 25).coerceAtLeast(1)
+            for (idx in samples.indices step step) {
+                val stats = computeWindowArcStats(samples, samples[idx].realMs)
+                if (stats.maxExcursion > diagPeakExc) diagPeakExc = stats.maxExcursion
+                if (stats.verticalLift > diagPeakLift) diagPeakLift = stats.verticalLift
+            }
+            val peakSpeedSample = samples.maxByOrNull { it.speed }
+            if (peakSpeedSample != null) {
+                val stats = computeWindowArcStats(samples, peakSpeedSample.realMs)
+                if (stats.maxExcursion > diagPeakExc) diagPeakExc = stats.maxExcursion
+                if (stats.verticalLift > diagPeakLift) diagPeakLift = stats.verticalLift
+            }
+        }
 
         return ClipAnalysisResult(
             durationMs = durationMs,
             slowFactor = factor,
             frames = smoothedFrames,
             trail = trail,
-            swings = segments
+            swings = segments,
+            validHandFrames = samples.size,
+            peakHandSpeed = diagPeakSpeed,
+            peakExcursion = diagPeakExc,
+            peakVerticalLift = diagPeakLift
         )
     }
 
@@ -170,14 +199,17 @@ object SwingTrajectoryAnalyzer {
         val speed: Float
     )
 
-    /**
-     * Fallback offline detector for clipped/post-zoom videos without a clean static address
-     * or unlabeled KakaoTalk slow-motion videos whose apparent hand speed falls below live thresholds.
-     */
-    private fun detectOfflineArcFallback(
+    private data class WindowArcStats(
+        val localAddrX: Float,
+        val localAddrY: Float,
+        val maxExcursion: Float,
+        val verticalLift: Float
+    )
+
+    private fun extractNormalizedSamples(
         frames: List<TimedPoseFrame>,
         factor: Double
-    ): PoseSwingEvent? {
+    ): List<NormalizedSample> {
         val samples = mutableListOf<NormalizedSample>()
         var prevRawMs = -1L
         var hasPrev = false
@@ -188,7 +220,7 @@ object SwingTrajectoryAnalyzer {
         for (item in frames) {
             val scaledRealMs = (item.videoTimeMs / factor).toLong().coerceAtLeast(prevRawMs + 1L)
             prevRawMs = scaledRealMs
-            val hand = PoseSwingAnalyzer.extractNormalizedHands(item.frame) ?: continue
+            val hand = PoseSwingAnalyzer.extractNormalizedHands(item.frame, allowLooseFallback = true) ?: continue
             if (!hasPrev) {
                 hasPrev = true
                 smoothX = hand.first
@@ -206,45 +238,74 @@ object SwingTrajectoryAnalyzer {
                 samples.add(NormalizedSample(scaledRealMs, smoothX, smoothY, speed))
             }
         }
-        if (samples.size < 6) return null
+        return samples
+    }
 
-        val sortedY = samples.map { it.y }.sorted()
-        val p75Index = ((sortedY.size - 1) * 0.75).toInt().coerceIn(0, sortedY.lastIndex)
-        val addrY = sortedY[p75Index]
-        val addrXCandidates = samples.filter { it.y >= addrY - 0.18f }.map { it.x }.sorted()
-        val addrX = if (addrXCandidates.isNotEmpty()) {
+    private fun computeWindowArcStats(
+        samples: List<NormalizedSample>,
+        centerTimeMs: Long
+    ): WindowArcStats {
+        val window = samples.filter { it.realMs in (centerTimeMs - 3500L)..(centerTimeMs + 2500L) }
+        if (window.isEmpty()) {
+            return WindowArcStats(0f, 0f, 0f, 0f)
+        }
+        val baselineSamples = window.filter { it.realMs <= centerTimeMs + 1000L }.ifEmpty { window }
+        val sortedBaseY = baselineSamples.map { it.y }.sorted()
+        val p85Idx = ((sortedBaseY.size - 1) * 0.85).toInt().coerceIn(0, sortedBaseY.lastIndex)
+        val localAddrY = sortedBaseY[p85Idx]
+        val addrXCandidates = baselineSamples.filter { it.y >= localAddrY - 0.18f }.map { it.x }.sorted()
+        val localAddrX = if (addrXCandidates.isNotEmpty()) {
             addrXCandidates[addrXCandidates.size / 2]
         } else {
-            samples.first().x
+            baselineSamples.first().x
         }
+
+        var windowMaxExc = 0f
+        var windowMinY = Float.MAX_VALUE
+        for (s in window) {
+            val exc = hypot(s.x - localAddrX, s.y - localAddrY)
+            if (exc > windowMaxExc) windowMaxExc = exc
+            if (s.y < windowMinY) windowMinY = s.y
+        }
+        val verticalLift = (localAddrY - windowMinY).coerceAtLeast(0f)
+        return WindowArcStats(
+            localAddrX = localAddrX,
+            localAddrY = localAddrY,
+            maxExcursion = windowMaxExc,
+            verticalLift = verticalLift
+        )
+    }
+
+    /**
+     * Fallback offline detector for clipped/post-zoom videos, pure-DTL compact arcs,
+     * or unlabeled KakaoTalk slow-motion videos whose apparent hand speed falls below live thresholds.
+     */
+    private fun detectOfflineArcFallback(samples: List<NormalizedSample>): PoseSwingEvent? {
+        if (samples.size < 6) return null
 
         var bestIdx = -1
         var bestSpeed = 0f
-        var bestExcursion = 0f
+        var bestStats: WindowArcStats? = null
 
         for (i in samples.indices) {
             val spd = samples[i].speed
-            if (spd < 1.15f || spd <= bestSpeed) continue
+            if (spd < 0.90f) continue
 
-            val tPeak = samples[i].realMs
-            var windowMaxExc = 0f
-            var windowMinY = Float.MAX_VALUE
-            for (s in samples) {
-                if (s.realMs in (tPeak - 3000L)..(tPeak + 2500L)) {
-                    val exc = hypot(s.x - addrX, s.y - addrY)
-                    if (exc > windowMaxExc) windowMaxExc = exc
-                    if (s.y < windowMinY) windowMinY = s.y
+            val stats = computeWindowArcStats(samples, samples[i].realMs)
+            if (stats.maxExcursion >= 0.48f && stats.verticalLift >= 0.22f) {
+                val prevBestExc = bestStats?.maxExcursion ?: 0f
+                val better = spd > bestSpeed || (spd == bestSpeed && stats.maxExcursion > prevBestExc)
+                if (better) {
+                    bestSpeed = spd
+                    bestIdx = i
+                    bestStats = stats
                 }
             }
-            val verticalLift = addrY - windowMinY
-            if (windowMaxExc >= 0.75f && verticalLift >= 0.30f) {
-                bestSpeed = spd
-                bestIdx = i
-                bestExcursion = windowMaxExc
-            }
         }
+        val chosenStats = bestStats ?: return null
         if (bestIdx < 0) return null
 
+        val localAddrY = chosenStats.localAddrY
         val tPeak = samples[bestIdx].realMs
         var topIdx = bestIdx
         var minYBeforePeak = Float.MAX_VALUE
@@ -264,7 +325,7 @@ object SwingTrajectoryAnalyzer {
             if (dtBeforeTop <= 1500L) {
                 fallbackStart = i
             }
-            if (samples[i].y >= addrY - 0.20f && samples[i].speed < 0.75f) {
+            if (samples[i].y >= localAddrY - 0.20f && samples[i].speed < 0.75f) {
                 foundStart = i
                 break
             }
@@ -295,7 +356,7 @@ object SwingTrajectoryAnalyzer {
             peakMs = tPeak,
             endMs = endMs,
             peakHandSpeed = bestSpeed,
-            maxExcursion = bestExcursion
+            maxExcursion = chosenStats.maxExcursion
         )
     }
 

@@ -59,7 +59,8 @@ class PoseSwingAnalyzer(
     private val topPauseTimeoutMs: Long = 2200L,
     private val chipFinishHoldMs: Long = 900L,
     private val minExcursionTorso: Float = 0.70f,
-    private val cooldownMs: Long = 2800L
+    private val cooldownMs: Long = 2800L,
+    private val allowLooseFallback: Boolean = false
 ) {
     var state: PoseSwingState = PoseSwingState.NO_PERSON
         private set
@@ -115,7 +116,7 @@ class PoseSwingAnalyzer(
 
     fun update(frame: PoseFrame?): PoseUpdate {
         val nowMs = frame?.timestampMs ?: System.currentTimeMillis()
-        val normalized = frame?.let { extractNormalizedHands(it) }
+        val normalized = frame?.let { extractNormalizedHands(it, allowLooseFallback) }
 
         if (normalized == null) {
             missingFrames++
@@ -345,10 +346,24 @@ class PoseSwingAnalyzer(
     }
 
     companion object {
-        fun extractNormalizedHands(frame: PoseFrame): Pair<Float, Float>? {
-            val shoulder = averagePoints(frame.leftShoulder, frame.rightShoulder, 0.35f) ?: return null
-            val hip = averagePoints(frame.leftHip, frame.rightHip, 0.35f) ?: return null
-            val wrist = averagePoints(frame.leftWrist, frame.rightWrist, 0.30f) ?: return null
+        fun extractNormalizedHands(
+            frame: PoseFrame,
+            allowLooseFallback: Boolean = false
+        ): Pair<Float, Float>? {
+            val shoulder = averagePoints(frame.leftShoulder, frame.rightShoulder, 0.35f)
+                ?: (if (allowLooseFallback) averagePoints(frame.leftShoulder, frame.rightShoulder, 0.18f) else null)
+                ?: return null
+            val hip = averagePoints(frame.leftHip, frame.rightHip, 0.35f)
+                ?: (if (allowLooseFallback) averagePoints(frame.leftHip, frame.rightHip, 0.18f) else null)
+                ?: return null
+            val wrist = averagePoints(frame.leftWrist, frame.rightWrist, 0.30f)
+                ?: (if (allowLooseFallback) {
+                    averagePoints(frame.leftWrist, frame.rightWrist, 0.14f)
+                        ?: averagePoints(frame.leftElbow, frame.rightElbow, 0.22f)
+                } else {
+                    null
+                })
+                ?: return null
 
             val torsoHeight = hypot(hip.first - shoulder.first, hip.second - shoulder.second)
             if (torsoHeight < 0.025f) return null

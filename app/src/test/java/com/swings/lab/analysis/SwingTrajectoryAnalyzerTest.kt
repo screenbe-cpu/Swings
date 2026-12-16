@@ -177,4 +177,131 @@ class SwingTrajectoryAnalyzerTest {
         val result = SwingTrajectoryAnalyzer.analyze(frames, durationMs = t, slowFactor = 1.0)
         assertEquals(0, result.swings.size)
     }
+
+    @Test
+    fun `detects pure-DTL compact iron swing with blurred low-confidence dark-clothes wrists`() {
+        fun makeDarkFrame(
+            tMs: Long,
+            relX: Float,
+            relY: Float,
+            torso: Float = 0.14f,
+            wristConf: Float = 0.90f,
+            elbowFallbackOnly: Boolean = false
+        ): TimedPoseFrame {
+            val sx = 0.50f
+            val sy = 0.36f
+            val px = sx + relX * torso
+            val py = sy + relY * torso
+            return TimedPoseFrame(
+                videoTimeMs = tMs,
+                frame = PoseFrame(
+                    timestampMs = tMs,
+                    leftShoulder = PosePoint(sx - 0.03f, sy, 0.90f),
+                    rightShoulder = PosePoint(sx + 0.03f, sy, 0.90f),
+                    leftHip = PosePoint(sx - 0.025f, sy + torso, 0.90f),
+                    rightHip = PosePoint(sx + 0.025f, sy + torso, 0.90f),
+                    leftElbow = if (elbowFallbackOnly) PosePoint(px, py, 0.72f) else null,
+                    rightElbow = if (elbowFallbackOnly) PosePoint(px, py, 0.72f) else null,
+                    leftWrist = if (elbowFallbackOnly) null else PosePoint(px, py, wristConf),
+                    rightWrist = if (elbowFallbackOnly) null else PosePoint(px, py, wristConf)
+                )
+            )
+        }
+
+        val frames = mutableListOf<TimedPoseFrame>()
+        var t = 0L
+        repeat(12) {
+            frames.add(makeDarkFrame(t, 0f, 0.90f))
+            t += 33L
+        }
+        val dtlArc = listOf(
+            Triple(-0.08f, 0.82f, 0.85f),
+            Triple(-0.15f, 0.68f, 0.85f),
+            Triple(-0.20f, 0.52f, 0.85f),
+            Triple(-0.24f, 0.36f, 0.85f),
+            Triple(-0.22f, 0.40f, 0.16f), // low-conf blurred wrist on downswing start
+            Triple(-0.10f, 0.68f, 0.0f),  // elbow-only at impact
+            Triple(0.08f, 0.88f, 0.16f),  // low-conf blurred wrist right after impact
+            Triple(0.20f, 0.58f, 0.85f),
+            Triple(0.24f, 0.38f, 0.85f)
+        )
+        for ((rx, ry, conf) in dtlArc) {
+            frames.add(makeDarkFrame(t, rx, ry, wristConf = conf, elbowFallbackOnly = (conf == 0.0f)))
+            t += 66L
+        }
+        repeat(15) {
+            frames.add(makeDarkFrame(t, 0.24f, 0.38f))
+            t += 33L
+        }
+
+        val result = SwingTrajectoryAnalyzer.analyze(frames, durationMs = t, slowFactor = 1.0)
+        assertEquals(1, result.swings.size)
+        assertTrue(result.validHandFrames >= 30)
+        assertTrue(result.peakHandSpeed > 1.5f)
+        assertTrue(result.peakExcursion >= 0.48f)
+        assertTrue(result.peakVerticalLift >= 0.22f)
+    }
+
+    @Test
+    fun `detects late compact DTL swing around 15-17s inside 20_5s distant clip`() {
+        fun makeDistant(tMs: Long, relX: Float, relY: Float): TimedPoseFrame {
+            val torso = 0.045f
+            val sx = 0.50f
+            val sy = 0.40f
+            return TimedPoseFrame(
+                videoTimeMs = tMs,
+                frame = PoseFrame(
+                    timestampMs = tMs,
+                    leftShoulder = PosePoint(sx - 0.012f, sy, 0.90f),
+                    rightShoulder = PosePoint(sx + 0.012f, sy, 0.90f),
+                    leftHip = PosePoint(sx - 0.010f, sy + torso, 0.90f),
+                    rightHip = PosePoint(sx + 0.010f, sy + torso, 0.90f),
+                    leftWrist = PosePoint(sx + relX * torso, sy + relY * torso, 0.85f),
+                    rightWrist = PosePoint(sx + relX * torso, sy + relY * torso, 0.85f)
+                )
+            )
+        }
+
+        val frames = mutableListOf<TimedPoseFrame>()
+        var t = 0L
+        // 14s of walking / standing upright before setup (global baseline would be skewed!)
+        for (i in 0 until 140) {
+            val rx = if (i % 6 < 3) 0.06f else -0.06f
+            val ry = 0.78f + (i % 3) * 0.02f
+            frames.add(makeDistant(t, rx, ry))
+            t += 100L
+        }
+        // Calm address 0.6s
+        repeat(18) {
+            frames.add(makeDistant(t, 0f, 0.90f))
+            t += 33L
+        }
+        // Compact distant DTL swing at ~14.6..16.2s
+        for ((rx, ry) in listOf(
+            -0.08f to 0.82f,
+            -0.16f to 0.66f,
+            -0.24f to 0.36f,
+            -0.18f to 0.45f,
+            -0.02f to 0.82f,
+            0.16f to 0.62f,
+            0.24f to 0.38f
+        )) {
+            frames.add(makeDistant(t, rx, ry))
+            t += 66L
+        }
+        repeat(20) {
+            frames.add(makeDistant(t, 0.24f, 0.38f))
+            t += 33L
+        }
+        // Trailing finish / walk until 20.5s
+        while (t < 20_500L) {
+            frames.add(makeDistant(t, 0.15f, 0.80f))
+            t += 100L
+        }
+
+        val result = SwingTrajectoryAnalyzer.analyze(frames, durationMs = t, slowFactor = 1.0)
+        assertEquals(1, result.swings.size)
+        val seg = result.swings.first()
+        assertTrue("Expected late swing start around 14-16s, got ${seg.videoStartMs}", seg.videoStartMs in 13_000L..16_500L)
+    }
 }

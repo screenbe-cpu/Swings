@@ -111,7 +111,7 @@
     <string name="btn_share_clip">공유</string>
     <string name="analysis_progress_format">AI 스윙 분석 중... %1$d%%</string>
     <string name="analysis_summary_format">템포 %1$.1f:1 (백 %2$.2fs / 다운 %3$.2fs) · 스윙 %4$d개</string>
-    <string name="analysis_no_swing_found">스윙 미검출 (관절 %1$d프레임 인식) · 재생 중 궤도 확인 가능</string>
+    <string name="analysis_no_swing_found">스윙 미검출 (포즈 %1$d / 손 %2$d / 속도 %3$.1f / 폭 %4$.2f / 상승 %5$.2f)</string>
     <string name="analysis_failed_toast">영상 분석 실패: %1$s</string>
     <string name="trim_saved_toast">저장 완료: %1$s</string>
     <string name="split_saved_toast">%1$d개 스윙 구간을 DCIM/SwingsTest에 분할 저장했습니다.</string>

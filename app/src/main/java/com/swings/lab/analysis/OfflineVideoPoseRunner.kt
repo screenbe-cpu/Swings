@@ -67,12 +67,12 @@ object OfflineVideoPoseRunner {
 
     private fun computeStepMs(durationMs: Long): Long {
         val baseStepMs = when {
-            durationMs <= 16_000L -> 33L
-            durationMs <= 30_000L -> 45L
-            durationMs <= 90_000L -> 85L
+            durationMs <= 25_000L -> 33L
+            durationMs <= 60_000L -> 50L
+            durationMs <= 120_000L -> 85L
             else -> 130L
         }
-        val maxSamples = 480L
+        val maxSamples = 650L
         return maxOf(baseStepMs, (durationMs / maxSamples).coerceAtLeast(33L))
     }
 

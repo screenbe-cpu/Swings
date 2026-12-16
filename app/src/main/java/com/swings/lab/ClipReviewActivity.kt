@@ -56,7 +56,6 @@ class ClipReviewActivity : AppCompatActivity() {
     private var videoHeight: Int = 0
     private var videoPixelRatio: Float = 1f
 
-    private lateinit var poseEstimator: MlKitPoseEstimator
     private var currentAnalysis: ClipAnalysisResult? = null
 
     private val speedPresets = listOf(1.0f, 0.5f, 0.25f)
@@ -83,7 +82,6 @@ class ClipReviewActivity : AppCompatActivity() {
         binding = ActivityClipReviewBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        poseEstimator = MlKitPoseEstimator()
         setupOverlaySync()
         setupPlayer()
         setupControls()
@@ -104,7 +102,6 @@ class ClipReviewActivity : AppCompatActivity() {
     override fun onDestroy() {
         progressJob?.cancel()
         analyzeJob?.cancel()
-        poseEstimator.close()
         binding.playerView.player = null
         exoPlayer?.release()
         exoPlayer = null
@@ -291,12 +288,13 @@ class ClipReviewActivity : AppCompatActivity() {
         binding.tvAnalysisSummary.text = getString(R.string.analysis_progress_format, 0)
 
         analyzeJob = lifecycleScope.launch {
+            val runEstimator = MlKitPoseEstimator()
             try {
                 val result = OfflineVideoPoseRunner.analyzeVideo(
                     context = this@ClipReviewActivity,
                     uri = clip.uri,
                     displayName = clip.displayName,
-                    poseEstimator = poseEstimator,
+                    poseEstimator = runEstimator,
                     onProgress = { pct ->
                         binding.tvAnalysisSummary.text = getString(R.string.analysis_progress_format, pct)
                     }
@@ -316,10 +314,18 @@ class ClipReviewActivity : AppCompatActivity() {
                     )
                     binding.btnTrimOrSplit.text = getString(R.string.btn_split_swings_format, result.swings.size)
                 } else {
-                    binding.tvAnalysisSummary.text = getString(R.string.analysis_no_swing_found, result.frames.size)
+                    binding.tvAnalysisSummary.text = getString(
+                        R.string.analysis_no_swing_found,
+                        result.frames.size,
+                        result.validHandFrames,
+                        result.peakHandSpeed,
+                        result.peakExcursion,
+                        result.peakVerticalLift
+                    )
                     binding.btnTrimOrSplit.text = getString(R.string.btn_trim_clip)
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 Toast.makeText(
                     this@ClipReviewActivity,
                     getString(R.string.analysis_failed_toast, e.message ?: ""),
@@ -327,6 +333,7 @@ class ClipReviewActivity : AppCompatActivity() {
                 ).show()
                 binding.tvAnalysisSummary.visibility = View.GONE
             } finally {
+                runEstimator.close()
                 binding.btnAnalyzeClip.isEnabled = true
             }
         }

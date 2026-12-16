@@ -111,7 +111,7 @@
     <string name="btn_share_clip">Share</string>
     <string name="analysis_progress_format">Analyzing swing... %1$d%%</string>
     <string name="analysis_summary_format">Tempo %1$.1f:1 (Back %2$.2fs / Down %3$.2fs) · %4$d swing(s)</string>
-    <string name="analysis_no_swing_found">No swing segmented (%1$d pose frames) · Trail shown</string>
+    <string name="analysis_no_swing_found">No swing (pose %1$d / hand %2$d / spd %3$.1f / exc %4$.2f / lift %5$.2f)</string>
     <string name="analysis_failed_toast">Analysis failed: %1$s</string>
     <string name="trim_saved_toast">Saved: %1$s</string>
     <string name="split_saved_toast">Exported %1$d swing(s) to DCIM/SwingsTest.</string>
