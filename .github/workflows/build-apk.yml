@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
 
     steps:
       - name: Checkout repository
@@ -64,13 +65,6 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
-      - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: SwingsLab-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 3
-
       - name: Publish APK and version metadata to GitHub Release (latest)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -90,3 +84,17 @@ jobs:
           else
             gh release create latest SwingsLab-debug.apk version.json --target main --title "$REL_TITLE" --notes "$REL_NOTES"
           fi
+
+      - name: Cleanup old Actions artifacts and stale caches
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for id in $(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.expired == false) | .id' 2>/dev/null || true); do
+            echo "Deleting old artifact $id"
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}" >/dev/null 2>&1 || true
+          done
+          for id in $(gh api "repos/${GITHUB_REPOSITORY}/actions/caches?per_page=100" --jq '[.actions_caches[] | select((.key | startswith("swings-debug-keystore")) | not)] | sort_by(.last_accessed_at) | reverse | .[2:] | .[].id' 2>/dev/null || true); do
+            echo "Deleting stale cache $id"
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/${id}" >/dev/null 2>&1 || true
+          done
