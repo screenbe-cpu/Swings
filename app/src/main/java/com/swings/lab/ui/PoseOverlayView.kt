@@ -20,17 +20,35 @@ class PoseOverlayView @JvmOverloads constructor(
     private var poseFrame: PoseFrame? = null
     private var swingState: PoseSwingState = PoseSwingState.NO_PERSON
 
-    private val bonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val boneGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 6f
+        strokeWidth = 14f
         strokeCap = Paint.Cap.ROUND
     }
 
-    private val jointPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
+    private val bonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 5.5f
+        strokeCap = Paint.Cap.ROUND
     }
 
-    private val wristPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val jointFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = ContextCompat.getColor(context, R.color.text_primary)
+    }
+
+    private val jointRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f
+    }
+
+    private val wristRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3.5f
+        color = ContextCompat.getColor(context, R.color.accent_amber)
+    }
+
+    private val wristCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = ContextCompat.getColor(context, R.color.accent_amber)
     }
@@ -61,12 +79,18 @@ class PoseOverlayView @JvmOverloads constructor(
             PoseSwingState.COOLDOWN -> ContextCompat.getColor(context, R.color.accent_cyan)
             else -> ContextCompat.getColor(context, R.color.text_secondary)
         }
+        boneGlowPaint.color = (stateColor and 0x00FFFFFF) or 0x38000000
         bonePaint.color = stateColor
-        jointPaint.color = stateColor
+        jointRingPaint.color = stateColor
 
         fun drawBone(a: PosePoint?, b: PosePoint?) {
             if (a == null || b == null || a.confidence < 0.3f || b.confidence < 0.3f) return
-            canvas.drawLine(a.x * w, a.y * h, b.x * w, b.y * h, bonePaint)
+            val ax = a.x * w
+            val ay = a.y * h
+            val bx = b.x * w
+            val by = b.y * h
+            canvas.drawLine(ax, ay, bx, by, boneGlowPaint)
+            canvas.drawLine(ax, ay, bx, by, bonePaint)
         }
 
         // Torso
@@ -87,10 +111,29 @@ class PoseOverlayView @JvmOverloads constructor(
         drawBone(f.rightHip, f.rightKnee)
         drawBone(f.rightKnee, f.rightAnkle)
 
-        // Highlight wrists (grip center)
+        // Crisp athletic joint nodes
+        listOf(
+            f.leftShoulder, f.rightShoulder,
+            f.leftElbow, f.rightElbow,
+            f.leftHip, f.rightHip,
+            f.leftKnee, f.rightKnee,
+            f.leftAnkle, f.rightAnkle
+        ).forEach { pt ->
+            if (pt != null && pt.confidence >= 0.35f) {
+                val px = pt.x * w
+                val py = pt.y * h
+                canvas.drawCircle(px, py, 4.5f, jointFillPaint)
+                canvas.drawCircle(px, py, 6f, jointRingPaint)
+            }
+        }
+
+        // Dual-ring target highlight on wrists (grip center)
         listOf(f.leftWrist, f.rightWrist).forEach { pt ->
             if (pt != null && pt.confidence >= 0.3f) {
-                canvas.drawCircle(pt.x * w, pt.y * h, 12f, wristPaint)
+                val px = pt.x * w
+                val py = pt.y * h
+                canvas.drawCircle(px, py, 13f, wristRingPaint)
+                canvas.drawCircle(px, py, 5.5f, wristCorePaint)
             }
         }
     }

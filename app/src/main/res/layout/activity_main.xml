@@ -32,16 +32,21 @@
         app:layout_constraintStart_toStartOf="@id/previewContainer"
         app:layout_constraintTop_toTopOf="@id/previewContainer" />
 
-    <!-- Top HUD -->
+    <!-- Floating Top Glass Capsule -->
     <LinearLayout
         android:id="@+id/topHud"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_margin="12dp"
+        android:layout_marginStart="14dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="14dp"
         android:background="@drawable/bg_hud_pill"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="10dp"
+        android:paddingStart="10dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="6dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
@@ -50,8 +55,9 @@
             android:id="@+id/btnCameraLens"
             style="@style/Widget.SwingsLab.ShutterButton"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="32dp"
             android:layout_marginEnd="4dp"
+            android:minHeight="32dp"
             android:text="@string/lens_placeholder"
             android:textColor="@color/accent_amber"
             android:visibility="gone" />
@@ -60,7 +66,8 @@
             android:id="@+id/btnCaptureMode"
             style="@style/Widget.SwingsLab.ShutterButton"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="32dp"
+            android:minHeight="32dp"
             android:text="@string/mode_placeholder"
             android:textColor="@color/text_primary" />
 
@@ -71,63 +78,83 @@
             android:layout_marginStart="8dp"
             android:layout_marginEnd="8dp"
             android:layout_weight="1"
-            android:fontFamily="monospace"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:singleLine="true"
             android:text="@string/telemetry_placeholder"
-            android:textColor="@color/text_primary"
+            android:textColor="@color/text_secondary"
             android:textSize="11sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnDiagnostics"
             style="@style/Widget.SwingsLab.ShutterButton"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="32dp"
+            android:minHeight="32dp"
             android:text="@string/btn_diagnostics"
             android:textColor="@color/accent_cyan" />
     </LinearLayout>
 
-    <!-- Center Status Badge -->
-    <TextView
-        android:id="@+id/tvSwingStatus"
+    <!-- Active Floating Status Capsule -->
+    <LinearLayout
+        android:id="@+id/statusPillContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:background="@drawable/bg_hud_pill"
-        android:paddingStart="16dp"
+        android:background="@drawable/bg_status_pill"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
         android:paddingTop="6dp"
         android:paddingEnd="16dp"
         android:paddingBottom="6dp"
-        android:text="@string/status_manual_mode"
-        android:textColor="@color/text_secondary"
-        android:textSize="14sp"
-        android:textStyle="bold"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/topHud" />
+        app:layout_constraintTop_toBottomOf="@id/topHud">
 
-    <!-- Horizon Leveler Bar -->
+        <View
+            android:id="@+id/viewStatusDot"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_live_dot"
+            android:backgroundTint="@color/text_secondary" />
+
+        <TextView
+            android:id="@+id/tvSwingStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/status_manual_mode"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Slim Horizon Leveler Bar -->
     <com.swings.lab.ui.HorizonLevelView
         android:id="@+id/horizonLevelView"
-        android:layout_width="148dp"
-        android:layout_height="22dp"
+        android:layout_width="136dp"
+        android:layout_height="18dp"
         android:layout_marginTop="6dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/tvSwingStatus" />
+        app:layout_constraintTop_toBottomOf="@id/statusPillContainer" />
 
-    <!-- Bottom Controls Panel -->
+    <!-- Sleek Floating Bottom Sport Dock -->
     <LinearLayout
         android:id="@+id/bottomPanel"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_margin="12dp"
-        android:background="@drawable/bg_hud_pill"
+        android:background="@drawable/bg_hud_card"
         android:orientation="vertical"
-        android:padding="12dp"
+        android:padding="14dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent">
 
-        <!-- Shutter presets row -->
+        <!-- Compact Always-Visible Dual Live Gauges -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -138,219 +165,303 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
-                android:text="@string/label_shutter"
-                android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnShutterAuto"
-                style="@style/Widget.SwingsLab.ShutterButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
-                android:text="@string/shutter_auto" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnShutter500"
-                style="@style/Widget.SwingsLab.ShutterButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
-                android:text="1/500" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnShutter1000"
-                style="@style/Widget.SwingsLab.ShutterButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
-                android:text="1/1k" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnShutter2000"
-                style="@style/Widget.SwingsLab.ShutterButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
-                android:text="1/2k" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnShutter4000"
-                style="@style/Widget.SwingsLab.ShutterButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="1/4k" />
-        </LinearLayout>
-
-        <!-- ISO, Wake Timer & Slow-Mo switch row -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnIsoMode"
-                style="@style/Widget.SwingsLab.ShutterButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
-                android:text="@string/iso_auto_match"
-                android:textColor="@color/text_primary" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnScreenWake"
-                style="@style/Widget.SwingsLab.ShutterButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/wake_mode_10m"
-                android:textColor="@color/accent_cyan" />
-
-            <View
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/switchSlowMo"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="@string/label_slow_mo"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <!-- Motion Meter & Threshold -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="44dp"
-                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
                 android:text="@string/label_swing_speed"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textSize="10sp" />
 
             <ProgressBar
                 android:id="@+id/progressMotion"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="0dp"
-                android:layout_height="8dp"
+                android:layout_height="6dp"
                 android:layout_weight="1"
                 android:max="100"
                 android:progress="0"
-                android:progressTint="@color/accent_cyan" />
+                android:progressDrawable="@drawable/progress_capsule_cyan" />
 
             <TextView
                 android:id="@+id/tvMotionValue"
-                android:layout_width="112dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
                 android:fontFamily="monospace"
-                android:gravity="end"
-                android:text="0 / 31"
+                android:text="0/31"
                 android:textColor="@color/text_primary"
-                android:textSize="11sp" />
-        </LinearLayout>
+                android:textSize="10sp" />
 
-        <SeekBar
-            android:id="@+id/seekMotionThreshold"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="60"
-            android:progress="13" />
-
-        <!-- Audio Impact Meter & Threshold -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            <View
+                android:layout_width="10dp"
+                android:layout_height="1dp" />
 
             <TextView
-                android:layout_width="44dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:fontFamily="sans-serif-medium"
                 android:text="@string/label_audio"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textSize="10sp" />
 
             <ProgressBar
                 android:id="@+id/progressAudio"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="0dp"
-                android:layout_height="8dp"
-                android:layout_weight="1"
+                android:layout_height="6dp"
+                android:layout_weight="0.8"
                 android:max="100"
                 android:progress="0"
-                android:progressTint="@color/accent_amber" />
+                android:progressDrawable="@drawable/progress_capsule_amber" />
 
             <TextView
                 android:id="@+id/tvAudioValue"
-                android:layout_width="64dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
                 android:fontFamily="monospace"
-                android:gravity="end"
-                android:text="0 / 35"
+                android:text="0/35"
                 android:textColor="@color/text_primary"
-                android:textSize="11sp" />
+                android:textSize="10sp" />
         </LinearLayout>
 
-        <SeekBar
-            android:id="@+id/seekAudioThreshold"
+        <!-- Collapsible Pro Tuning Drawer (Hidden by Default for Unobstructed Viewfinder) -->
+        <LinearLayout
+            android:id="@+id/tuningPanel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:max="95"
-            android:progress="35" />
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:visibility="gone">
 
-        <!-- Bottom Action Row -->
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginBottom="10dp"
+                android:background="#1AFFFFFF" />
+
+            <!-- Shutter Presets Row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/label_shutter"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnShutterAuto"
+                    style="@style/Widget.SwingsLab.ShutterButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:minHeight="34dp"
+                    android:text="@string/shutter_auto" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnShutter500"
+                    style="@style/Widget.SwingsLab.ShutterButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:minHeight="34dp"
+                    android:text="1/500" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnShutter1000"
+                    style="@style/Widget.SwingsLab.ShutterButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:minHeight="34dp"
+                    android:text="1/1k" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnShutter2000"
+                    style="@style/Widget.SwingsLab.ShutterButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:minHeight="34dp"
+                    android:text="1/2k" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnShutter4000"
+                    style="@style/Widget.SwingsLab.ShutterButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:minHeight="34dp"
+                    android:text="1/4k" />
+            </LinearLayout>
+
+            <!-- ISO, Wake Timer & Slow-Mo Switch Row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnIsoMode"
+                    style="@style/Widget.SwingsLab.ShutterButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="6dp"
+                    android:minHeight="34dp"
+                    android:text="@string/iso_auto_match"
+                    android:textColor="@color/text_primary" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnScreenWake"
+                    style="@style/Widget.SwingsLab.ShutterButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:minHeight="34dp"
+                    android:text="@string/wake_mode_10m"
+                    android:textColor="@color/accent_cyan" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchSlowMo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/label_slow_mo"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <!-- Swing Speed Sensitivity Slider -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="64dp"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/label_sensitivity_swing"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+
+                <SeekBar
+                    android:id="@+id/seekMotionThreshold"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:max="60"
+                    android:progress="13"
+                    android:progressTint="@color/accent_cyan"
+                    android:thumbTint="@color/accent_cyan" />
+            </LinearLayout>
+
+            <!-- Audio Impact Sensitivity Slider -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="64dp"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/label_sensitivity_audio"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+
+                <SeekBar
+                    android:id="@+id/seekAudioThreshold"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:max="95"
+                    android:progress="35"
+                    android:progressTint="@color/accent_amber"
+                    android:thumbTint="@color/accent_amber" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Primary Sport Action Bar (48dp Touch Targets) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="12dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnAutoToggle"
+                style="@style/Widget.SwingsLab.PrimaryActionButton"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
                 android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:text="@string/btn_auto_on"
-                android:textSize="12sp"
-                app:cornerRadius="10dp" />
+                android:layout_weight="1.15"
+                android:text="@string/btn_auto_on" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnManualSave"
+                style="@style/Widget.SwingsLab.PrimaryActionButton"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
                 android:layout_marginEnd="6dp"
-                android:layout_weight="1"
+                android:layout_weight="1.15"
                 android:backgroundTint="@color/accent_red"
                 android:text="@string/btn_manual_start"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp"
-                app:cornerRadius="10dp" />
+                android:textColor="@color/text_primary" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnOpenClips"
                 style="@style/Widget.SwingsLab.ShutterButton"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="6dp"
+                android:minHeight="48dp"
                 android:text="@string/btn_open_clips_default"
                 android:textColor="@color/accent_cyan"
-                android:textSize="11sp" />
+                app:cornerRadius="24dp"
+                app:icon="@drawable/ic_folder_play"
+                app:iconPadding="4dp"
+                app:iconSize="16dp"
+                app:iconTint="@color/accent_cyan" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTuningToggle"
+                style="@style/Widget.SwingsLab.ShutterButton"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/btn_tuning"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:paddingStart="0dp"
+                android:paddingEnd="0dp"
+                app:cornerRadius="24dp"
+                app:icon="@drawable/ic_tune"
+                app:iconGravity="textStart"
+                app:iconPadding="0dp"
+                app:iconSize="18dp"
+                app:iconTint="@color/text_primary" />
         </LinearLayout>
     </LinearLayout>
 

@@ -68,7 +68,7 @@
     <string name="wake_mode_always">화면 계속</string>
     <string name="wake_mode_system">기기 설정</string>
     <string name="wake_toast_format">화면 유지 모드: %1$s</string>
-    <string name="motion_value_peak_format">%1$d / %2$d (최대 %3$d)</string>
+    <string name="motion_value_peak_format">%1$d/%2$d (P%3$d)</string>
     <string name="btn_open_clips_default">영상 보기</string>
     <string name="btn_open_clips_format">영상 (%1$d/%2$d)</string>
 
@@ -118,4 +118,8 @@
     <string name="trim_failed_toast">분할/자르기 실패: %1$s</string>
     <string name="share_chooser_title">스윙 영상 공유</string>
     <string name="tag_imported_short">외부</string>
+    <string name="btn_tuning">튜닝</string>
+    <string name="telemetry_compact_format">%1$s · %2$s · %3$s · ISO %4$d</string>
+    <string name="label_sensitivity_swing">스윙 감도</string>
+    <string name="label_sensitivity_audio">타구음 감도</string>
 </resources>

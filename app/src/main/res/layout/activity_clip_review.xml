@@ -5,15 +5,21 @@
     android:layout_height="match_parent"
     android:background="@color/bg_dark">
 
-    <!-- Top Navigation Bar -->
+    <!-- Floating Top Navigation Capsule -->
     <LinearLayout
         android:id="@+id/topReviewBar"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:background="@color/hud_surface"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginEnd="12dp"
+        android:background="@drawable/bg_hud_pill"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="10dp"
+        android:paddingStart="8dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="6dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
@@ -22,29 +28,35 @@
             android:id="@+id/btnBack"
             style="@style/Widget.SwingsLab.ShutterButton"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="34dp"
+            android:minHeight="34dp"
             android:text="@string/btn_back"
-            android:textColor="@color/text_primary" />
+            android:textColor="@color/text_primary"
+            app:icon="@drawable/ic_chevron_left"
+            app:iconPadding="2dp"
+            app:iconSize="16dp"
+            app:iconTint="@color/text_primary" />
 
         <TextView
             android:id="@+id/tvClipTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_marginEnd="8dp"
+            android:layout_marginStart="10dp"
+            android:layout_marginEnd="10dp"
             android:layout_weight="1"
             android:ellipsize="middle"
-            android:fontFamily="monospace"
+            android:fontFamily="sans-serif-medium"
             android:singleLine="true"
             android:text="@string/review_title_empty"
             android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+            android:textSize="13sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnDeleteClip"
             style="@style/Widget.SwingsLab.ShutterButton"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="34dp"
+            android:minHeight="34dp"
             android:text="@string/btn_delete"
             android:textColor="@color/accent_red" />
     </LinearLayout>
@@ -54,6 +66,7 @@
         android:id="@+id/videoContainer"
         android:layout_width="0dp"
         android:layout_height="0dp"
+        android:layout_marginTop="8dp"
         app:layout_constraintBottom_toTopOf="@id/bottomReviewPanel"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -80,14 +93,14 @@
             android:layout_height="wrap_content"
             android:layout_gravity="top|center_horizontal"
             android:layout_marginTop="10dp"
-            android:background="@drawable/bg_hud_pill"
-            android:fontFamily="monospace"
-            android:paddingStart="12dp"
-            android:paddingTop="5dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="5dp"
+            android:background="@drawable/bg_status_pill"
+            android:fontFamily="sans-serif-medium"
+            android:paddingStart="14dp"
+            android:paddingTop="7dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="7dp"
             android:textColor="@color/text_primary"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:visibility="gone" />
 
         <TextView
@@ -103,14 +116,15 @@
             android:visibility="gone" />
     </FrameLayout>
 
-    <!-- Bottom Playback & Clip Strip -->
+    <!-- Floating Glass Bottom Playback & Clip Strip -->
     <LinearLayout
         android:id="@+id/bottomReviewPanel"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:background="@color/hud_surface"
+        android:layout_margin="12dp"
+        android:background="@drawable/bg_hud_card"
         android:orientation="vertical"
-        android:padding="12dp"
+        android:padding="14dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent">
@@ -125,7 +139,9 @@
                 android:id="@+id/seekVideo"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1" />
+                android:layout_weight="1"
+                android:progressTint="@color/accent_cyan"
+                android:thumbTint="@color/accent_green" />
 
             <TextView
                 android:id="@+id/tvVideoTime"
@@ -141,7 +157,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -149,40 +165,49 @@
                 android:id="@+id/btnStepBack"
                 style="@style/Widget.SwingsLab.ShutterButton"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginEnd="4dp"
+                android:layout_height="42dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
+                android:minHeight="42dp"
                 android:text="-0.1s"
-                android:textColor="@color/text_primary" />
+                android:textColor="@color/text_primary"
+                app:cornerRadius="21dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnPlayPause"
+                style="@style/Widget.SwingsLab.PrimaryActionButton"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1.3"
+                android:layout_height="42dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1.35"
+                android:backgroundTint="@color/accent_green"
+                android:minHeight="42dp"
                 android:text="@string/btn_pause"
-                android:textSize="12sp"
-                app:cornerRadius="8dp" />
+                android:textColor="@color/bg_dark"
+                app:cornerRadius="21dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnStepForward"
                 style="@style/Widget.SwingsLab.ShutterButton"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginEnd="4dp"
+                android:layout_height="42dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
+                android:minHeight="42dp"
                 android:text="+0.1s"
-                android:textColor="@color/text_primary" />
+                android:textColor="@color/text_primary"
+                app:cornerRadius="21dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnPlaybackSpeed"
                 style="@style/Widget.SwingsLab.ShutterButton"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
+                android:layout_height="42dp"
+                android:layout_weight="0.95"
+                android:minHeight="42dp"
                 android:text="1.0x"
-                android:textColor="@color/accent_cyan" />
+                android:textColor="@color/accent_cyan"
+                app:cornerRadius="21dp" />
         </LinearLayout>
 
         <!-- AI Analysis, Import, Trim/Split & Share Row -->
@@ -197,40 +222,54 @@
                 android:id="@+id/btnImportVideo"
                 style="@style/Widget.SwingsLab.ShutterButton"
                 android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
+                android:layout_height="38dp"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="0.95"
+                android:minHeight="38dp"
                 android:text="@string/btn_import_video"
-                android:textColor="@color/text_primary" />
+                android:textColor="@color/text_primary"
+                app:cornerRadius="19dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnAnalyzeClip"
                 style="@style/Widget.SwingsLab.ShutterButton"
                 android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
+                android:layout_height="38dp"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1.15"
+                android:minHeight="38dp"
                 android:text="@string/btn_analyze_clip"
-                android:textColor="@color/accent_green" />
+                android:textColor="@color/accent_green"
+                app:backgroundTint="@color/hud_chip_active"
+                app:cornerRadius="19dp"
+                app:icon="@drawable/ic_sparkles"
+                app:iconPadding="3dp"
+                app:iconSize="14dp"
+                app:iconTint="@color/accent_green"
+                app:strokeColor="@color/hud_stroke_active" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnTrimOrSplit"
                 style="@style/Widget.SwingsLab.ShutterButton"
                 android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1.15"
+                android:layout_height="38dp"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1.1"
+                android:minHeight="38dp"
                 android:text="@string/btn_trim_clip"
-                android:textColor="@color/accent_amber" />
+                android:textColor="@color/accent_amber"
+                app:cornerRadius="19dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnShareClip"
                 style="@style/Widget.SwingsLab.ShutterButton"
                 android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_weight="0.85"
+                android:layout_height="38dp"
+                android:layout_weight="0.8"
+                android:minHeight="38dp"
                 android:text="@string/btn_share_clip"
-                android:textColor="@color/accent_cyan" />
+                android:textColor="@color/accent_cyan"
+                app:cornerRadius="19dp" />
         </LinearLayout>
 
         <HorizontalScrollView

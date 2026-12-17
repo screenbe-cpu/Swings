@@ -28,6 +28,7 @@ import com.swings.lab.analysis.OfflineVideoPoseRunner
 import com.swings.lab.analysis.TimelineMapper
 import com.swings.lab.databinding.ActivityClipReviewBinding
 import com.swings.lab.detection.MlKitPoseEstimator
+import com.swings.lab.ui.UiMotion.bindSportTouchFeedback
 import com.swings.lab.video.ClipRepository
 import com.swings.lab.video.Mp4ClipTrimmer
 import com.swings.lab.video.SavedClipItem
@@ -242,6 +243,19 @@ class ClipReviewActivity : AppCompatActivity() {
             startActivity(Intent.createChooser(shareIntent, getString(R.string.share_chooser_title)))
         }
 
+        listOf(
+            binding.btnBack,
+            binding.btnDeleteClip,
+            binding.btnPlayPause,
+            binding.btnStepBack,
+            binding.btnStepForward,
+            binding.btnPlaybackSpeed,
+            binding.btnImportVideo,
+            binding.btnAnalyzeClip,
+            binding.btnTrimOrSplit,
+            binding.btnShareClip
+        ).forEach { it.bindSportTouchFeedback() }
+
         binding.seekVideo.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
@@ -447,7 +461,8 @@ class ClipReviewActivity : AppCompatActivity() {
             val btn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                 text = chipLabel
                 textSize = 11f
-                setPadding(18, 6, 18, 6)
+                cornerRadius = (20 * resources.displayMetrics.density).toInt()
+                setPadding(24, 8, 24, 8)
                 minHeight = 0
                 minimumHeight = 0
                 val lp = LinearLayout.LayoutParams(
@@ -456,6 +471,7 @@ class ClipReviewActivity : AppCompatActivity() {
                 )
                 lp.marginEnd = 10
                 layoutParams = lp
+                bindSportTouchFeedback()
                 setOnClickListener { selectClip(index) }
             }
             binding.clipListContainer.addView(btn)
@@ -500,7 +516,11 @@ class ClipReviewActivity : AppCompatActivity() {
                 else -> ContextCompat.getColor(this, R.color.accent_amber)
             }
             btn.setTextColor(if (isSelected) tagColor else ContextCompat.getColor(this, R.color.text_secondary))
-            btn.setStrokeColorResource(if (isSelected) R.color.accent_green else R.color.hud_stroke)
+            btn.setStrokeColorResource(if (isSelected) R.color.hud_stroke_active else R.color.hud_stroke)
+            btn.backgroundTintList = ContextCompat.getColorStateList(
+                this,
+                if (isSelected) R.color.hud_chip_active else R.color.hud_chip
+            )
         }
     }
 

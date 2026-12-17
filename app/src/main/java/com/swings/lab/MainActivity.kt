@@ -47,6 +47,9 @@ import com.swings.lab.settings.AppSettingsStore
 import com.swings.lab.ui.DiagnosticsBottomSheet
 import com.swings.lab.ui.ScreenWakeMode
 import com.swings.lab.ui.ScreenWakeTimer
+import com.swings.lab.ui.UiMotion.animatePanelVisibility
+import com.swings.lab.ui.UiMotion.bindSportTouchFeedback
+import com.swings.lab.ui.UiMotion.pulseBadge
 import com.swings.lab.update.AppUpdater
 import com.swings.lab.update.RemoteVersionInfo
 import com.swings.lab.update.UpdateVersionChecker
@@ -115,6 +118,8 @@ class MainActivity : AppCompatActivity() {
     private var analysisLoopJob: Job? = null
     private var hasRequestedPermissions: Boolean = false
     private var hasCheckedUpdateOnLaunch: Boolean = false
+    private var isTuningExpanded: Boolean = false
+    private var lastStatusColorRes: Int = R.color.text_secondary
 
     @Volatile
     private var isPipelineActive: Boolean = false
@@ -487,13 +492,13 @@ class MainActivity : AppCompatActivity() {
                 if (recorder.isManualRecording) {
                     updateManualButtonUi()
                     binding.poseOverlay.clear()
-                    binding.tvSwingStatus.text = getString(
-                        R.string.btn_manual_stop_format,
-                        (recorder.manualRecordingDurationSec().toInt() / 60),
-                        (recorder.manualRecordingDurationSec().toInt() % 60)
-                    )
-                    binding.tvSwingStatus.setTextColor(
-                        ContextCompat.getColor(this@MainActivity, R.color.accent_red)
+                    applyStatusVisual(
+                        text = getString(
+                            R.string.btn_manual_stop_format,
+                            (recorder.manualRecordingDurationSec().toInt() / 60),
+                            (recorder.manualRecordingDurationSec().toInt() % 60)
+                        ),
+                        colorRes = R.color.accent_red
                     )
                     delay(125L)
                     continue
@@ -509,9 +514,9 @@ class MainActivity : AppCompatActivity() {
                         speedThresholdScore,
                         0
                     )
-                    binding.tvSwingStatus.text = getString(R.string.status_manual_mode)
-                    binding.tvSwingStatus.setTextColor(
-                        ContextCompat.getColor(this@MainActivity, R.color.text_secondary)
+                    applyStatusVisual(
+                        text = getString(R.string.status_manual_mode),
+                        colorRes = R.color.text_secondary
                     )
                     delay(125L)
                     continue
@@ -521,9 +526,9 @@ class MainActivity : AppCompatActivity() {
                 if (!stability.isStable) {
                     poseAnalyzer.reset()
                     binding.poseOverlay.clear()
-                    binding.tvSwingStatus.text = getString(R.string.status_phone_moving)
-                    binding.tvSwingStatus.setTextColor(
-                        ContextCompat.getColor(this@MainActivity, R.color.accent_amber)
+                    applyStatusVisual(
+                        text = getString(R.string.status_phone_moving),
+                        colorRes = R.color.accent_amber
                     )
                     delay(125L)
                     continue
@@ -532,9 +537,9 @@ class MainActivity : AppCompatActivity() {
                 val nowMs = System.currentTimeMillis()
                 if (nowMs < armingUntilMs) {
                     val remSec = ceil((armingUntilMs - nowMs) / 1000.0).toInt().coerceAtLeast(1)
-                    binding.tvSwingStatus.text = getString(R.string.status_arming, remSec)
-                    binding.tvSwingStatus.setTextColor(
-                        ContextCompat.getColor(this@MainActivity, R.color.accent_amber)
+                    applyStatusVisual(
+                        text = getString(R.string.status_arming, remSec),
+                        colorRes = R.color.accent_amber
                     )
                     delay(125L)
                     continue
@@ -576,12 +581,10 @@ class MainActivity : AppCompatActivity() {
                         } else {
                             getString(R.string.status_practice_detected)
                         }
-                        binding.tvSwingStatus.text = label
-                        binding.tvSwingStatus.setTextColor(
-                            ContextCompat.getColor(
-                                this@MainActivity,
-                                if (classified.type == SwingType.REAL_SHOT) R.color.accent_green else R.color.accent_cyan
-                            )
+                        applyStatusVisual(
+                            text = label,
+                            colorRes = if (classified.type == SwingType.REAL_SHOT) R.color.accent_green else R.color.accent_cyan,
+                            pulse = true
                         )
                         runCatching {
                             val tone = if (classified.type == SwingType.REAL_SHOT) {
@@ -771,6 +774,43 @@ class MainActivity : AppCompatActivity() {
         binding.btnOpenClips.setOnClickListener {
             startActivity(Intent(this, ClipReviewActivity::class.java))
         }
+
+        binding.btnTuningToggle.setOnClickListener {
+            isTuningExpanded = !isTuningExpanded
+            binding.tuningPanel.animatePanelVisibility(isTuningExpanded)
+            binding.btnTuningToggle.backgroundTintList = ContextCompat.getColorStateList(
+                this,
+                if (isTuningExpanded) R.color.hud_chip_active else R.color.hud_chip
+            )
+            binding.btnTuningToggle.setStrokeColorResource(
+                if (isTuningExpanded) R.color.accent_cyan else R.color.hud_stroke
+            )
+            binding.btnTuningToggle.iconTint = ContextCompat.getColorStateList(
+                this,
+                if (isTuningExpanded) R.color.accent_cyan else R.color.text_primary
+            )
+        }
+
+        listOf(
+            binding.btnAutoToggle,
+            binding.btnManualSave,
+            binding.btnOpenClips,
+            binding.btnTuningToggle,
+            binding.btnCaptureMode,
+            binding.btnCameraLens,
+            binding.btnDiagnostics
+        ).forEach { it.bindSportTouchFeedback() }
+    }
+
+    private fun applyStatusVisual(text: String, colorRes: Int, pulse: Boolean = false) {
+        val color = ContextCompat.getColor(this, colorRes)
+        binding.tvSwingStatus.text = text
+        binding.tvSwingStatus.setTextColor(color)
+        binding.viewStatusDot.backgroundTintList = ContextCompat.getColorStateList(this, colorRes)
+        if (pulse || (colorRes == R.color.accent_green && lastStatusColorRes != R.color.accent_green)) {
+            binding.statusPillContainer.pulseBadge()
+        }
+        lastStatusColorRes = colorRes
     }
 
     private fun renderTelemetry(snapshot: TelemetrySnapshot) {
@@ -780,17 +820,12 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.fps_unknown)
         }
         val shutterText = CameraProbeFormatter.formatShutter(snapshot.exposureNs)
-        val hsText = getString(if (snapshot.isHighSpeedActive) R.string.tag_high_speed else R.string.tag_standard)
-        val aeText = getString(if (snapshot.isManualShutter) R.string.tag_manual_ae else R.string.tag_auto_ae)
         binding.tvTelemetry.text = getString(
-            R.string.telemetry_format,
+            R.string.telemetry_compact_format,
             fpsText,
-            hsText,
             recorder.activeCodecLabel,
-            recorder.bufferDurationSec(),
             shutterText,
-            snapshot.iso,
-            aeText
+            snapshot.iso
         )
     }
 
@@ -811,43 +846,24 @@ class MainActivity : AppCompatActivity() {
         )
 
         if (!autoDetectEnabled) {
-            binding.tvSwingStatus.text = getString(R.string.status_manual_mode)
-            binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            applyStatusVisual(getString(R.string.status_manual_mode), R.color.text_secondary)
             return
         }
 
         when (update.state) {
-            PoseSwingState.NO_PERSON -> {
-                binding.tvSwingStatus.text = getString(R.string.status_no_person)
-                binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
-            }
-            PoseSwingState.TRACKING -> {
-                binding.tvSwingStatus.text = getString(R.string.status_tracking_person)
-                binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_cyan))
-            }
-            PoseSwingState.ADDRESS_READY -> {
-                binding.tvSwingStatus.text = getString(R.string.status_address_ready)
-                binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
-            }
-            PoseSwingState.BACKSWING -> {
-                binding.tvSwingStatus.text = getString(R.string.status_backswing)
-                binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_amber))
-            }
-            PoseSwingState.DOWNSWING -> {
-                binding.tvSwingStatus.text = getString(R.string.status_downswing)
-                binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_red))
-            }
-            PoseSwingState.COOLDOWN -> {
-                binding.tvSwingStatus.text = getString(R.string.status_cooldown)
-                binding.tvSwingStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_cyan))
-            }
+            PoseSwingState.NO_PERSON -> applyStatusVisual(getString(R.string.status_no_person), R.color.text_secondary)
+            PoseSwingState.TRACKING -> applyStatusVisual(getString(R.string.status_tracking_person), R.color.accent_cyan)
+            PoseSwingState.ADDRESS_READY -> applyStatusVisual(getString(R.string.status_address_ready), R.color.accent_green)
+            PoseSwingState.BACKSWING -> applyStatusVisual(getString(R.string.status_backswing), R.color.accent_amber)
+            PoseSwingState.DOWNSWING -> applyStatusVisual(getString(R.string.status_downswing), R.color.accent_red)
+            PoseSwingState.COOLDOWN -> applyStatusVisual(getString(R.string.status_cooldown), R.color.accent_cyan)
         }
     }
 
     private fun renderAudioMeter(score: Float) {
         val intScore = score.roundToInt().coerceIn(0, 100)
         binding.progressAudio.progress = intScore
-        binding.tvAudioValue.text = "$intScore / ${audioThreshold.roundToInt()}"
+        binding.tvAudioValue.text = "$intScore/${audioThreshold.roundToInt()}"
     }
 
     private fun handleClipSaved(result: SavedClipResult) {
@@ -880,6 +896,10 @@ class MainActivity : AppCompatActivity() {
             val selected = preset == selectedShutter
             btn.setTextColor(if (selected) activeColor else inactiveColor)
             btn.setStrokeColorResource(if (selected) R.color.accent_green else R.color.hud_stroke)
+            btn.backgroundTintList = ContextCompat.getColorStateList(
+                this,
+                if (selected) R.color.hud_chip_active else R.color.hud_chip
+            )
         }
     }
 

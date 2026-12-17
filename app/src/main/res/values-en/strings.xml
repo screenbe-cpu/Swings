@@ -68,7 +68,7 @@
     <string name="wake_mode_always">Wake Always</string>
     <string name="wake_mode_system">System Sleep</string>
     <string name="wake_toast_format">Screen Keep-On: %1$s</string>
-    <string name="motion_value_peak_format">%1$d / %2$d (Pk %3$d)</string>
+    <string name="motion_value_peak_format">%1$d/%2$d (P%3$d)</string>
     <string name="btn_open_clips_default">Clips</string>
     <string name="btn_open_clips_format">Clips (%1$d/%2$d)</string>
 
@@ -118,4 +118,8 @@
     <string name="trim_failed_toast">Trim/split failed: %1$s</string>
     <string name="share_chooser_title">Share Swing Clip</string>
     <string name="tag_imported_short">Import</string>
+    <string name="btn_tuning">Tune</string>
+    <string name="telemetry_compact_format">%1$s · %2$s · %3$s · ISO %4$d</string>
+    <string name="label_sensitivity_swing">Swing Sens.</string>
+    <string name="label_sensitivity_audio">Impact Sens.</string>
 </resources>

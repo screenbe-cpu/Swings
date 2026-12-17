@@ -25,15 +25,27 @@ class HorizonLevelView @JvmOverloads constructor(
         color = ContextCompat.getColor(context, R.color.hud_surface)
     }
 
+    private val bgStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * density
+        color = ContextCompat.getColor(context, R.color.hud_stroke)
+    }
+
     private val refLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.5f * density
+        strokeWidth = 1.2f * density
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    private val tiltGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 6f * density
         strokeCap = Paint.Cap.ROUND
     }
 
     private val tiltBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.6f * density
+        strokeWidth = 2.4f * density
         strokeCap = Paint.Cap.ROUND
     }
 
@@ -56,33 +68,34 @@ class HorizonLevelView @JvmOverloads constructor(
 
         val cx = w * 0.5f
         val cy = h * 0.5f
+        val inset = 0.5f * density
 
-        // Subtle dark pill backdrop so lines stay crisp over bright outdoor sky/grass
-        canvas.drawRoundRect(0f, 0f, w, h, h * 0.5f, h * 0.5f, bgPillPaint)
+        canvas.drawRoundRect(inset, inset, w - inset, h - inset, h * 0.5f, h * 0.5f, bgPillPaint)
+        canvas.drawRoundRect(inset, inset, w - inset, h - inset, h * 0.5f, h * 0.5f, bgStrokePaint)
 
         val green = ContextCompat.getColor(context, R.color.accent_green)
         val amber = ContextCompat.getColor(context, R.color.accent_amber)
         val activeColor = if (isLevel) green else amber
 
-        // Fixed horizontal reference guide (left & right wings + end ticks)
-        refLinePaint.color = if (isLevel) 0x9922C55E.toInt() else 0x77FFFFFF.toInt()
-        val wingOuter = w * 0.40f
+        refLinePaint.color = if (isLevel) (green and 0x00FFFFFF) or 0x88000000.toInt() else 0x55FFFFFF.toInt()
+        val wingOuter = w * 0.41f
         val wingInner = w * 0.24f
-        val tickHalf = 3.5f * density
+        val tickHalf = 3.0f * density
         canvas.drawLine(cx - wingOuter, cy, cx - wingInner, cy, refLinePaint)
         canvas.drawLine(cx + wingInner, cy, cx + wingOuter, cy, refLinePaint)
         canvas.drawLine(cx - wingOuter, cy - tickHalf, cx - wingOuter, cy + tickHalf, refLinePaint)
         canvas.drawLine(cx + wingOuter, cy - tickHalf, cx + wingOuter, cy + tickHalf, refLinePaint)
 
-        // Live rotating horizon bar
+        tiltGlowPaint.color = (activeColor and 0x00FFFFFF) or 0x38000000
         tiltBarPaint.color = activeColor
         centerDotPaint.color = activeColor
-        val barHalf = w * 0.22f
+        val barHalf = w * 0.21f
         canvas.save()
         canvas.rotate(displayRollDeg, cx, cy)
+        canvas.drawLine(cx - barHalf, cy, cx + barHalf, cy, tiltGlowPaint)
         canvas.drawLine(cx - barHalf, cy, cx + barHalf, cy, tiltBarPaint)
         canvas.restore()
 
-        canvas.drawCircle(cx, cy, 2.4f * density, centerDotPaint)
+        canvas.drawCircle(cx, cy, 2.2f * density, centerDotPaint)
     }
 }
