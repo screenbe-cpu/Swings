@@ -7,6 +7,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
@@ -41,6 +42,7 @@ class RingBufferVideoRecorder(
         private const val TAG = "RingBufferRecorder"
         private const val DEQUEUE_TIMEOUT_US = 5_000L
         private const val MIN_BUFFER_FOR_SAVE_SEC = 0.8
+        private const val TARGET_GOP_FRAMES = 15
         private val MANUAL_END_SENTINEL = EncodedPacket(ByteArray(0), -1L, false)
     }
 
@@ -413,6 +415,10 @@ class RingBufferVideoRecorder(
 
     private fun drainLoop(encoder: MediaCodec) {
         val bufferInfo = MediaCodec.BufferInfo()
+        val syncBundle = Bundle().apply {
+            putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+        }
+        var framesSinceKey = 0
         while (isRunning) {
             val outIndex = try {
                 encoder.dequeueOutputBuffer(bufferInfo, DEQUEUE_TIMEOUT_US)
@@ -438,6 +444,15 @@ class RingBufferVideoRecorder(
                                 outBuf.get(bytes)
 
                                 val isKey = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+                                if (isKey) {
+                                    framesSinceKey = 0
+                                } else {
+                                    framesSinceKey++
+                                    if (framesSinceKey >= TARGET_GOP_FRAMES) {
+                                        framesSinceKey = 0
+                                        runCatching { encoder.setParameters(syncBundle) }
+                                    }
+                                }
                                 val pkt = EncodedPacket(
                                     data = bytes,
                                     ptsUs = bufferInfo.presentationTimeUs,

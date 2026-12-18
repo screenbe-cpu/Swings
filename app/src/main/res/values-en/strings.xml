@@ -122,4 +122,7 @@
     <string name="telemetry_compact_format">%1$s · %2$s · %3$s · ISO %4$d</string>
     <string name="label_sensitivity_swing">Swing Sens.</string>
     <string name="label_sensitivity_audio">Impact Sens.</string>
+    <string name="btn_step_back_frame">◀ 1F</string>
+    <string name="btn_step_forward_frame">1F ▶</string>
+    <string name="hint_fine_scrub">Drag video: fine frame scrub</string>
 </resources>

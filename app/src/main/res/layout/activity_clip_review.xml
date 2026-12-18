@@ -169,7 +169,7 @@
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:minHeight="42dp"
-                android:text="-0.1s"
+                android:text="@string/btn_step_back_frame"
                 android:textColor="@color/text_primary"
                 app:cornerRadius="21dp" />
 
@@ -194,7 +194,7 @@
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:minHeight="42dp"
-                android:text="+0.1s"
+                android:text="@string/btn_step_forward_frame"
                 android:textColor="@color/text_primary"
                 app:cornerRadius="21dp" />
 

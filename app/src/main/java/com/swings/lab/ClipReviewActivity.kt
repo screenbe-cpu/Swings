@@ -1,11 +1,14 @@
 package com.swings.lab
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -28,6 +31,7 @@ import com.swings.lab.analysis.OfflineVideoPoseRunner
 import com.swings.lab.analysis.TimelineMapper
 import com.swings.lab.databinding.ActivityClipReviewBinding
 import com.swings.lab.detection.MlKitPoseEstimator
+import com.swings.lab.ui.ScrubSeekCoalescer
 import com.swings.lab.ui.UiMotion.bindSportTouchFeedback
 import com.swings.lab.video.ClipRepository
 import com.swings.lab.video.Mp4ClipTrimmer
@@ -39,6 +43,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 @OptIn(UnstableApi::class)
 class ClipReviewActivity : AppCompatActivity() {
@@ -50,8 +55,15 @@ class ClipReviewActivity : AppCompatActivity() {
     private var exoPlayer: ExoPlayer? = null
     private var progressJob: Job? = null
     private var analyzeJob: Job? = null
+    private var holdStepJob: Job? = null
     private var isUserSeeking: Boolean = false
-    private var lastDragSeekTimeMs: Long = 0L
+    private val seekCoalescer = ScrubSeekCoalescer()
+    private var currentScrubPositionMs: Long = 0L
+
+    private var jogTouchStartX: Float = 0f
+    private var jogTouchStartY: Float = 0f
+    private var jogStartVideoMs: Long = 0L
+    private var isFineJogging: Boolean = false
 
     private var videoWidth: Int = 0
     private var videoHeight: Int = 0
@@ -91,6 +103,7 @@ class ClipReviewActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        holdStepJob?.cancel()
         progressJob?.cancel()
         exoPlayer?.let { player ->
             if (player.isPlaying) {
@@ -101,6 +114,7 @@ class ClipReviewActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        holdStepJob?.cancel()
         progressJob?.cancel()
         analyzeJob?.cancel()
         binding.playerView.player = null
@@ -150,8 +164,14 @@ class ClipReviewActivity : AppCompatActivity() {
                 if (playbackState == Player.STATE_READY) {
                     val dur = player.duration.takeIf { it > 0L } ?: 1L
                     binding.seekVideo.max = dur.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                    val pos = player.currentPosition.coerceAtLeast(0L)
-                    updateTimeLabel(pos, dur)
+                    if (!isUserSeeking && !isFineJogging) {
+                        val pos = player.currentPosition.coerceAtLeast(0L)
+                        currentScrubPositionMs = pos
+                        updateTimeLabel(pos, dur)
+                    }
+                    seekCoalescer.onPlayerReady(SystemClock.elapsedRealtime())?.let { nextMs ->
+                        player.seekTo(nextMs)
+                    }
                     startProgressLoop()
                 }
             }
@@ -209,8 +229,8 @@ class ClipReviewActivity : AppCompatActivity() {
             updatePlayPauseLabel()
         }
 
-        binding.btnStepBack.setOnClickListener { stepByMs(-100) }
-        binding.btnStepForward.setOnClickListener { stepByMs(100) }
+        setupHoldFrameStep(binding.btnStepBack, -34)
+        setupHoldFrameStep(binding.btnStepForward, 34)
 
         binding.btnPlaybackSpeed.setOnClickListener {
             speedIndex = (speedIndex + 1) % speedPresets.size
@@ -247,8 +267,6 @@ class ClipReviewActivity : AppCompatActivity() {
             binding.btnBack,
             binding.btnDeleteClip,
             binding.btnPlayPause,
-            binding.btnStepBack,
-            binding.btnStepForward,
             binding.btnPlaybackSpeed,
             binding.btnImportVideo,
             binding.btnAnalyzeClip,
@@ -256,37 +274,139 @@ class ClipReviewActivity : AppCompatActivity() {
             binding.btnShareClip
         ).forEach { it.bindSportTouchFeedback() }
 
+        setupVideoFineScrubGesture()
+
         binding.seekVideo.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
-                    val targetMs = progress.toLong()
-                    val dur = exoPlayer?.duration?.takeIf { it > 0L } ?: 1L
-                    binding.analysisOverlay.setCurrentPositionMs(mapToAnalysisMs(targetMs))
-                    updateTimeLabel(targetMs, dur)
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - lastDragSeekTimeMs >= 80L) {
-                        lastDragSeekTimeMs = now
-                        exoPlayer?.seekTo(targetMs)
-                    }
+                    scrubToMs(progress.toLong(), forceFinal = false)
                 }
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) {
                 isUserSeeking = true
-                exoPlayer?.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                exoPlayer?.let { player ->
+                    if (player.isPlaying) {
+                        player.pause()
+                        updatePlayPauseLabel()
+                    }
+                }
             }
 
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                val finalMs = (seekBar?.progress ?: 0).toLong()
+                scrubToMs(finalMs, forceFinal = true)
                 isUserSeeking = false
-                val player = exoPlayer ?: return
-                val targetMs = (seekBar?.progress ?: 0).toLong()
-                player.setSeekParameters(SeekParameters.EXACT)
-                player.seekTo(targetMs)
-                val dur = player.duration.takeIf { it > 0L } ?: 1L
-                binding.analysisOverlay.setCurrentPositionMs(mapToAnalysisMs(targetMs))
-                updateTimeLabel(targetMs, dur)
             }
         })
+    }
+
+    private fun scrubToMs(targetMs: Long, forceFinal: Boolean = false) {
+        val player = exoPlayer ?: return
+        val dur = player.duration.takeIf { it > 0L } ?: 1L
+        val clamped = targetMs.coerceIn(0L, dur)
+        currentScrubPositionMs = clamped
+        binding.seekVideo.progress = clamped.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        binding.analysisOverlay.setCurrentPositionMs(mapToAnalysisMs(clamped))
+        updateTimeLabel(clamped, dur)
+        val now = SystemClock.elapsedRealtime()
+        val toDispatch = if (forceFinal) {
+            seekCoalescer.flushFinal(clamped, now)
+        } else {
+            seekCoalescer.requestSeek(clamped, now)
+        }
+        if (toDispatch != null) {
+            player.seekTo(toDispatch)
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupVideoFineScrubGesture() {
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        binding.videoContainer.setOnTouchListener { v, event ->
+            if (clips.isEmpty()) return@setOnTouchListener false
+            val player = exoPlayer ?: return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    jogTouchStartX = event.x
+                    jogTouchStartY = event.y
+                    jogStartVideoMs = if (player.isPlaying) {
+                        player.currentPosition.coerceAtLeast(0L)
+                    } else {
+                        currentScrubPositionMs
+                    }
+                    isFineJogging = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.x - jogTouchStartX
+                    val dy = event.y - jogTouchStartY
+                    if (!isFineJogging && abs(dx) > touchSlop && abs(dx) > abs(dy)) {
+                        isFineJogging = true
+                        if (player.isPlaying) {
+                            player.pause()
+                            updatePlayPauseLabel()
+                        }
+                    }
+                    if (isFineJogging) {
+                        val width = v.width.coerceAtLeast(1).toFloat()
+                        val deltaMs = ((dx / width) * 3000f).toLong()
+                        scrubToMs(jogStartVideoMs + deltaMs, forceFinal = false)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (isFineJogging) {
+                        val width = v.width.coerceAtLeast(1).toFloat()
+                        val dx = event.x - jogTouchStartX
+                        val deltaMs = ((dx / width) * 3000f).toLong()
+                        scrubToMs(jogStartVideoMs + deltaMs, forceFinal = true)
+                        isFineJogging = false
+                    } else if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        if (player.isPlaying) {
+                            player.pause()
+                        } else {
+                            currentScrubPositionMs = player.currentPosition.coerceAtLeast(0L)
+                            player.play()
+                        }
+                        updatePlayPauseLabel()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupHoldFrameStep(button: MaterialButton, deltaMs: Int) {
+        button.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80L).start()
+                    stepByMs(deltaMs)
+                    holdStepJob?.cancel()
+                    holdStepJob = lifecycleScope.launch {
+                        delay(300L)
+                        while (isActive) {
+                            stepByMs(deltaMs)
+                            delay(75L)
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    holdStepJob?.cancel()
+                    holdStepJob = null
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        v.performClick()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
     }
 
     private fun mapToAnalysisMs(playerPosMs: Long): Long {
@@ -486,6 +606,9 @@ class ClipReviewActivity : AppCompatActivity() {
         binding.tvClipTitle.text = clip.displayName
         currentAnalysis = null
         analyzeJob?.cancel()
+        holdStepJob?.cancel()
+        seekCoalescer.reset()
+        currentScrubPositionMs = 0L
         binding.analysisOverlay.setAnalysis(null)
         binding.tvAnalysisSummary.visibility = View.GONE
         binding.btnTrimOrSplit.text = getString(R.string.btn_trim_clip)
@@ -527,17 +650,14 @@ class ClipReviewActivity : AppCompatActivity() {
     private fun stepByMs(deltaMs: Int) {
         val player = exoPlayer ?: return
         if (clips.isEmpty()) return
-        if (player.isPlaying) {
+        val base = if (player.isPlaying) {
             player.pause()
             updatePlayPauseLabel()
+            player.currentPosition.coerceAtLeast(0L)
+        } else {
+            currentScrubPositionMs
         }
-        player.setSeekParameters(SeekParameters.EXACT)
-        val dur = player.duration.takeIf { it > 0L } ?: 1L
-        val target = (player.currentPosition + deltaMs.toLong()).coerceIn(0L, dur)
-        player.seekTo(target)
-        binding.seekVideo.progress = target.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        binding.analysisOverlay.setCurrentPositionMs(mapToAnalysisMs(target))
-        updateTimeLabel(target, dur)
+        scrubToMs(base + deltaMs.toLong(), forceFinal = true)
     }
 
     private fun startProgressLoop() {
@@ -545,13 +665,30 @@ class ClipReviewActivity : AppCompatActivity() {
         progressJob = lifecycleScope.launch {
             while (isActive) {
                 val player = exoPlayer
-                if (!isUserSeeking && player != null && binding.playerView.visibility == View.VISIBLE) {
-                    val pos = player.currentPosition.coerceAtLeast(0L)
-                    val dur = player.duration.takeIf { it > 0L } ?: 1L
-                    binding.seekVideo.max = dur.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                    binding.seekVideo.progress = pos.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                    binding.analysisOverlay.setCurrentPositionMs(mapToAnalysisMs(pos))
-                    updateTimeLabel(pos, dur)
+                if (player != null && binding.playerView.visibility == View.VISIBLE) {
+                    if (isUserSeeking || isFineJogging) {
+                        seekCoalescer.pollWatchdog(
+                            isPlayerReady = (player.playbackState == Player.STATE_READY),
+                            nowElapsedMs = SystemClock.elapsedRealtime()
+                        )?.let { nextMs ->
+                            player.seekTo(nextMs)
+                        }
+                    } else if (player.isPlaying) {
+                        val pos = player.currentPosition.coerceAtLeast(0L)
+                        val dur = player.duration.takeIf { it > 0L } ?: 1L
+                        currentScrubPositionMs = pos
+                        binding.seekVideo.max = dur.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                        binding.seekVideo.progress = pos.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                        binding.analysisOverlay.setCurrentPositionMs(mapToAnalysisMs(pos))
+                        updateTimeLabel(pos, dur)
+                    } else {
+                        seekCoalescer.pollWatchdog(
+                            isPlayerReady = (player.playbackState == Player.STATE_READY),
+                            nowElapsedMs = SystemClock.elapsedRealtime()
+                        )?.let { nextMs ->
+                            player.seekTo(nextMs)
+                        }
+                    }
                 }
                 delay(33L)
             }
@@ -571,7 +708,7 @@ class ClipReviewActivity : AppCompatActivity() {
     }
 
     private fun updateTimeLabel(posMs: Long, durMs: Long) {
-        binding.tvVideoTime.text = String.format("%.1fs / %.1fs", posMs / 1000.0, durMs / 1000.0)
+        binding.tvVideoTime.text = String.format("%.2fs / %.1fs", posMs / 1000.0, durMs / 1000.0)
     }
 
     private fun updatePlayPauseLabel() {

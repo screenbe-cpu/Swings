@@ -122,4 +122,7 @@
     <string name="telemetry_compact_format">%1$s · %2$s · %3$s · ISO %4$d</string>
     <string name="label_sensitivity_swing">스윙 감도</string>
     <string name="label_sensitivity_audio">타구음 감도</string>
+    <string name="btn_step_back_frame">◀ 1F</string>
+    <string name="btn_step_forward_frame">1F ▶</string>
+    <string name="hint_fine_scrub">좌우 드래그: 미세 프레임 탐색</string>
 </resources>
