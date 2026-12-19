@@ -16,7 +16,7 @@ class MlKitPoseEstimator {
     private val detector: PoseDetector = PoseDetection.getClient(
         AccuratePoseDetectorOptions.Builder()
             .setDetectorMode(AccuratePoseDetectorOptions.STREAM_MODE)
-            .setPreferredHardwareConfig(AccuratePoseDetectorOptions.CPU_GPU)
+            .setPreferredHardwareConfigs(AccuratePoseDetectorOptions.CPU_GPU)
             .build()
     )
 
