@@ -168,6 +168,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupUiListeners()
+        binding.surfacePreview.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            val w = right - left
+            val h = bottom - top
+            if (w > 0 && h > 0) {
+                val lp = binding.poseOverlay.layoutParams
+                if (lp.width != w || lp.height != h) {
+                    lp.width = w
+                    lp.height = h
+                    binding.poseOverlay.layoutParams = lp
+                }
+            }
+        }
         restoreSavedSettings()
         binding.btnDiagnostics.text = "${getString(R.string.btn_diagnostics)} ${BuildConfig.VERSION_NAME}"
         updateShutterButtonsUi()

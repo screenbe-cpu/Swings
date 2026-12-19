@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -70,6 +71,35 @@ class ClipReviewActivity : AppCompatActivity() {
     private var videoPixelRatio: Float = 1f
 
     private var currentAnalysis: ClipAnalysisResult? = null
+    private var isVsyncOverlayActive: Boolean = false
+
+    private val vsyncOverlayCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!isVsyncOverlayActive) return
+            val player = exoPlayer
+            if (player != null && player.isPlaying && !isUserSeeking && !isFineJogging && currentAnalysis != null) {
+                val pos = player.currentPosition.coerceAtLeast(0L)
+                currentScrubPositionMs = pos
+                binding.analysisOverlay.setCurrentPositionMs(mapToAnalysisMs(pos))
+                Choreographer.getInstance().postFrameCallback(this)
+            } else {
+                isVsyncOverlayActive = false
+            }
+        }
+    }
+
+    private fun startVsyncOverlay() {
+        val player = exoPlayer ?: return
+        if (!player.isPlaying || currentAnalysis == null || isVsyncOverlayActive) return
+        isVsyncOverlayActive = true
+        Choreographer.getInstance().postFrameCallback(vsyncOverlayCallback)
+    }
+
+    private fun stopVsyncOverlay() {
+        if (!isVsyncOverlayActive) return
+        isVsyncOverlayActive = false
+        Choreographer.getInstance().removeFrameCallback(vsyncOverlayCallback)
+    }
 
     private val speedPresets = listOf(1.0f, 0.5f, 0.25f)
     private var speedIndex = 0
@@ -103,6 +133,7 @@ class ClipReviewActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        stopVsyncOverlay()
         holdStepJob?.cancel()
         progressJob?.cancel()
         exoPlayer?.let { player ->
@@ -114,6 +145,7 @@ class ClipReviewActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        stopVsyncOverlay()
         holdStepJob?.cancel()
         progressJob?.cancel()
         analyzeJob?.cancel()
@@ -187,6 +219,11 @@ class ClipReviewActivity : AppCompatActivity() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 updatePlayPauseLabel()
+                if (isPlaying) {
+                    startVsyncOverlay()
+                } else {
+                    stopVsyncOverlay()
+                }
             }
         })
         binding.playerView.player = player
@@ -436,6 +473,9 @@ class ClipReviewActivity : AppCompatActivity() {
                 currentAnalysis = result
                 binding.analysisOverlay.setAnalysis(result)
                 binding.analysisOverlay.setCurrentPositionMs(mapToAnalysisMs(exoPlayer?.currentPosition ?: 0L))
+                if (exoPlayer?.isPlaying == true) {
+                    startVsyncOverlay()
+                }
 
                 val firstSwing = result.swings.firstOrNull()
                 if (firstSwing != null) {
@@ -538,6 +578,7 @@ class ClipReviewActivity : AppCompatActivity() {
         binding.clipListContainer.removeAllViews()
 
         if (clips.isEmpty()) {
+            stopVsyncOverlay()
             selectedIndex = -1
             currentAnalysis = null
             binding.analysisOverlay.setAnalysis(null)
@@ -604,6 +645,7 @@ class ClipReviewActivity : AppCompatActivity() {
         val clip = clips.getOrNull(index) ?: return
         selectedIndex = index
         binding.tvClipTitle.text = clip.displayName
+        stopVsyncOverlay()
         currentAnalysis = null
         analyzeJob?.cancel()
         holdStepJob?.cancel()

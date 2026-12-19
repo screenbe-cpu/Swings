@@ -19,18 +19,15 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:layout_gravity="center" />
-    </FrameLayout>
 
-    <!-- AI Pose Skeleton Overlay -->
-    <com.swings.lab.ui.PoseOverlayView
-        android:id="@+id/poseOverlay"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:visibility="gone"
-        app:layout_constraintBottom_toBottomOf="@id/previewContainer"
-        app:layout_constraintEnd_toEndOf="@id/previewContainer"
-        app:layout_constraintStart_toStartOf="@id/previewContainer"
-        app:layout_constraintTop_toTopOf="@id/previewContainer" />
+        <!-- AI Pose Skeleton Overlay (sized 1:1 to surfacePreview bounds in MainActivity) -->
+        <com.swings.lab.ui.PoseOverlayView
+            android:id="@+id/poseOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <!-- Floating Top Glass Capsule -->
     <LinearLayout

@@ -7,6 +7,7 @@ import android.util.AttributeSet
 import android.view.View
 import androidx.core.content.ContextCompat
 import com.swings.lab.R
+import com.swings.lab.analysis.LivePoseStabilizer
 import com.swings.lab.detection.PoseFrame
 import com.swings.lab.detection.PosePoint
 import com.swings.lab.detection.PoseSwingState
@@ -17,34 +18,41 @@ class PoseOverlayView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    private val stabilizer = LivePoseStabilizer()
     private var poseFrame: PoseFrame? = null
     private var swingState: PoseSwingState = PoseSwingState.NO_PERSON
 
-    private val boneGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val boneShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 14f
+        strokeWidth = 6.5f
         strokeCap = Paint.Cap.ROUND
+        color = 0x66000000
     }
 
     private val bonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 5.5f
+        strokeWidth = 3.4f
         strokeCap = Paint.Cap.ROUND
+    }
+
+    private val jointShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0x77000000
     }
 
     private val jointFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = ContextCompat.getColor(context, R.color.text_primary)
+        color = 0xFFF4F7FB.toInt()
     }
 
     private val jointRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.5f
+        strokeWidth = 1.8f
     }
 
     private val wristRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3.5f
+        strokeWidth = 2.4f
         color = ContextCompat.getColor(context, R.color.accent_amber)
     }
 
@@ -54,12 +62,13 @@ class PoseOverlayView @JvmOverloads constructor(
     }
 
     fun updatePose(frame: PoseFrame?, state: PoseSwingState) {
-        this.poseFrame = frame
+        this.poseFrame = stabilizer.stabilize(frame)
         this.swingState = state
         invalidate()
     }
 
     fun clear() {
+        stabilizer.reset()
         this.poseFrame = null
         this.swingState = PoseSwingState.NO_PERSON
         invalidate()
@@ -79,7 +88,6 @@ class PoseOverlayView @JvmOverloads constructor(
             PoseSwingState.COOLDOWN -> ContextCompat.getColor(context, R.color.accent_cyan)
             else -> ContextCompat.getColor(context, R.color.text_secondary)
         }
-        boneGlowPaint.color = (stateColor and 0x00FFFFFF) or 0x38000000
         bonePaint.color = stateColor
         jointRingPaint.color = stateColor
 
@@ -89,7 +97,7 @@ class PoseOverlayView @JvmOverloads constructor(
             val ay = a.y * h
             val bx = b.x * w
             val by = b.y * h
-            canvas.drawLine(ax, ay, bx, by, boneGlowPaint)
+            canvas.drawLine(ax, ay, bx, by, boneShadowPaint)
             canvas.drawLine(ax, ay, bx, by, bonePaint)
         }
 
@@ -111,7 +119,7 @@ class PoseOverlayView @JvmOverloads constructor(
         drawBone(f.rightHip, f.rightKnee)
         drawBone(f.rightKnee, f.rightAnkle)
 
-        // Crisp athletic joint nodes
+        // Precision biomechanical joint pins
         listOf(
             f.leftShoulder, f.rightShoulder,
             f.leftElbow, f.rightElbow,
@@ -122,18 +130,19 @@ class PoseOverlayView @JvmOverloads constructor(
             if (pt != null && pt.confidence >= 0.35f) {
                 val px = pt.x * w
                 val py = pt.y * h
-                canvas.drawCircle(px, py, 4.5f, jointFillPaint)
-                canvas.drawCircle(px, py, 6f, jointRingPaint)
+                canvas.drawCircle(px, py, 5.2f, jointShadowPaint)
+                canvas.drawCircle(px, py, 3.5f, jointFillPaint)
+                canvas.drawCircle(px, py, 4.6f, jointRingPaint)
             }
         }
 
-        // Dual-ring target highlight on wrists (grip center)
+        // Refined dual-ring target highlight on wrists (grip center)
         listOf(f.leftWrist, f.rightWrist).forEach { pt ->
             if (pt != null && pt.confidence >= 0.3f) {
                 val px = pt.x * w
                 val py = pt.y * h
-                canvas.drawCircle(px, py, 13f, wristRingPaint)
-                canvas.drawCircle(px, py, 5.5f, wristCorePaint)
+                canvas.drawCircle(px, py, 8.5f, wristRingPaint)
+                canvas.drawCircle(px, py, 4.2f, wristCorePaint)
             }
         }
     }

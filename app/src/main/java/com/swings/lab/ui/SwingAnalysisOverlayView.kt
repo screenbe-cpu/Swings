@@ -23,23 +23,28 @@ class SwingAnalysisOverlayView @JvmOverloads constructor(
     private var analysis: ClipAnalysisResult? = null
     private var currentPosMs: Long = 0L
 
-    private val boneGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val boneShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 10f
+        strokeWidth = 5.4f
         strokeCap = Paint.Cap.ROUND
-        color = 0x33FFFFFF
+        color = 0x66000000
     }
 
     private val bonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 4.2f
+        strokeWidth = 3.0f
         strokeCap = Paint.Cap.ROUND
-        color = 0xCCFFFFFF.toInt()
+        color = 0xE6F4F7FB.toInt()
+    }
+
+    private val jointRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0x77000000
     }
 
     private val jointDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = ContextCompat.getColor(context, R.color.text_primary)
+        color = 0xFFF4F7FB.toInt()
     }
 
     private val backswingGlowPaint = makeGlowPaint(ContextCompat.getColor(context, R.color.accent_cyan))
@@ -48,35 +53,35 @@ class SwingAnalysisOverlayView @JvmOverloads constructor(
 
     private val backswingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 6.5f
+        strokeWidth = 5.2f
         strokeCap = Paint.Cap.ROUND
         color = ContextCompat.getColor(context, R.color.accent_cyan)
     }
 
     private val downswingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 7.5f
+        strokeWidth = 5.8f
         strokeCap = Paint.Cap.ROUND
         color = ContextCompat.getColor(context, R.color.accent_red)
     }
 
     private val followPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 6f
+        strokeWidth = 5.0f
         strokeCap = Paint.Cap.ROUND
         color = ContextCompat.getColor(context, R.color.accent_green)
     }
 
     private val planePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.8f
+        strokeWidth = 2.4f
         color = 0x99FFB020.toInt()
-        pathEffect = DashPathEffect(floatArrayOf(14f, 10f), 0f)
+        pathEffect = DashPathEffect(floatArrayOf(12f, 9f), 0f)
     }
 
     private val wristRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3f
+        strokeWidth = 2.2f
         color = ContextCompat.getColor(context, R.color.accent_amber)
     }
 
@@ -88,9 +93,9 @@ class SwingAnalysisOverlayView @JvmOverloads constructor(
     private fun makeGlowPaint(baseColor: Int): Paint {
         return Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 15f
+            strokeWidth = 11f
             strokeCap = Paint.Cap.ROUND
-            color = (baseColor and 0x00FFFFFF) or 0x38000000
+            color = (baseColor and 0x00FFFFFF) or 0x33000000
         }
     }
 
@@ -168,7 +173,7 @@ class SwingAnalysisOverlayView @JvmOverloads constructor(
             val ay = a.y * h
             val bx = b.x * w
             val by = b.y * h
-            canvas.drawLine(ax, ay, bx, by, boneGlowPaint)
+            canvas.drawLine(ax, ay, bx, by, boneShadowPaint)
             canvas.drawLine(ax, ay, bx, by, bonePaint)
         }
         bone(f.leftShoulder, f.rightShoulder)
@@ -192,7 +197,10 @@ class SwingAnalysisOverlayView @JvmOverloads constructor(
             f.leftAnkle, f.rightAnkle
         ).forEach { pt ->
             if (pt != null && pt.confidence >= 0.35f) {
-                canvas.drawCircle(pt.x * w, pt.y * h, 4.2f, jointDotPaint)
+                val px = pt.x * w
+                val py = pt.y * h
+                canvas.drawCircle(px, py, 4.8f, jointRimPaint)
+                canvas.drawCircle(px, py, 3.2f, jointDotPaint)
             }
         }
 
@@ -200,8 +208,8 @@ class SwingAnalysisOverlayView @JvmOverloads constructor(
             if (pt != null && pt.confidence >= 0.3f) {
                 val px = pt.x * w
                 val py = pt.y * h
-                canvas.drawCircle(px, py, 11.5f, wristRingPaint)
-                canvas.drawCircle(px, py, 5f, wristDotPaint)
+                canvas.drawCircle(px, py, 8.0f, wristRingPaint)
+                canvas.drawCircle(px, py, 4.0f, wristDotPaint)
             }
         }
     }

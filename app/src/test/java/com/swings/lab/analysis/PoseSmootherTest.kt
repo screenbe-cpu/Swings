@@ -90,8 +90,38 @@ class PoseSmootherTest {
         val smoothed = PoseSmoother.smoothSequence(frames)
         // Continuous leg motion stays monotonic and close to center
         assertTrue(abs(smoothed[1].frame.leftKnee!!.x - 0.46f) < 0.01f)
-        // Wrists are not blurred by 3-point smoothing
-        assertEquals(0.55f, smoothed[1].frame.leftWrist!!.x, 0.0001f)
-        assertEquals(0.52f, smoothed[1].frame.leftWrist!!.y, 0.0001f)
+        // Zero-phase wrist filter keeps fast motion responsive without phase lag
+        assertEquals(0.55f, smoothed[1].frame.leftWrist!!.x, 0.08f)
+        assertEquals(0.52f, smoothed[1].frame.leftWrist!!.y, 0.08f)
+    }
+
+    @Test
+    fun `suppresses stationary address wrist shimmer while preserving fast swing peak`() {
+        val raw = mutableListOf<TimedPoseFrame>()
+        // Frames 0..11: stationary address with +/- 0.012f alternating shimmer
+        for (i in 0..11) {
+            val jitter = if (i % 2 == 0) 0.012f else -0.012f
+            raw.add(frameWithLeg(i * 33L, 0.46f, 0.68f, 0.92f, wristX = 0.45f + jitter, wristY = 0.55f - jitter))
+        }
+        // Frames 12..18: fast swing ramp up to peak at frame 18 (0.75f, 0.25f)
+        for (i in 12..18) {
+            val frac = (i - 11) / 7f
+            raw.add(frameWithLeg(i * 33L, 0.46f, 0.68f, 0.92f, wristX = 0.45f + 0.30f * frac, wristY = 0.55f - 0.30f * frac))
+        }
+        // Frames 19..24: fast return down
+        for (i in 19..24) {
+            val frac = (24 - i) / 6f
+            raw.add(frameWithLeg(i * 33L, 0.46f, 0.68f, 0.92f, wristX = 0.45f + 0.30f * frac, wristY = 0.55f - 0.30f * frac))
+        }
+
+        val smoothed = PoseSmoother.smoothSequence(raw)
+        val addressMaxErr = (2..9).maxOf { abs(smoothed[it].frame.leftWrist!!.x - 0.45f) }
+        assertTrue("Expected address shimmer < 0.006f, got $addressMaxErr", addressMaxErr < 0.006f)
+
+        // Peak remains at frame 18 (zero phase shift) and stays accurate
+        val peakIndex = smoothed.indices.maxByOrNull { smoothed[it].frame.leftWrist!!.x } ?: -1
+        assertEquals(18, peakIndex)
+        assertEquals(0.75f, smoothed[18].frame.leftWrist!!.x, 0.05f)
+        assertEquals(0.25f, smoothed[18].frame.leftWrist!!.y, 0.05f)
     }
 }
