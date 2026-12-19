@@ -13,7 +13,7 @@ import kotlin.math.abs
 class OneEuroFilter1D(
     private val minCutoff: Float = 1.0f,
     private val beta: Float = 0.08f,
-    private val dCutoff: Float = 1.0f
+    private val dCutoff: Float = 2.0f
 ) {
     private var initialized: Boolean = false
     private var xPrev: Float = 0f
@@ -66,7 +66,7 @@ class OneEuroFilter1D(
 class OneEuroFilter2D(
     minCutoff: Float = 1.0f,
     beta: Float = 0.08f,
-    dCutoff: Float = 1.0f
+    dCutoff: Float = 2.0f
 ) {
     private val fx = OneEuroFilter1D(minCutoff, beta, dCutoff)
     private val fy = OneEuroFilter1D(minCutoff, beta, dCutoff)
@@ -85,18 +85,18 @@ class OneEuroFilter2D(
  * Real-time per-joint stabilizer for live camera skeleton overlay.
  */
 class LivePoseStabilizer {
-    private val lShoulder = OneEuroFilter2D(minCutoff = 1.1f, beta = 0.12f)
-    private val rShoulder = OneEuroFilter2D(minCutoff = 1.1f, beta = 0.12f)
-    private val lHip = OneEuroFilter2D(minCutoff = 1.0f, beta = 0.10f)
-    private val rHip = OneEuroFilter2D(minCutoff = 1.0f, beta = 0.10f)
-    private val lElbow = OneEuroFilter2D(minCutoff = 1.6f, beta = 0.35f)
-    private val rElbow = OneEuroFilter2D(minCutoff = 1.6f, beta = 0.35f)
-    private val lWrist = OneEuroFilter2D(minCutoff = 1.8f, beta = 0.45f)
-    private val rWrist = OneEuroFilter2D(minCutoff = 1.8f, beta = 0.45f)
-    private val lKnee = OneEuroFilter2D(minCutoff = 0.9f, beta = 0.08f)
-    private val rKnee = OneEuroFilter2D(minCutoff = 0.9f, beta = 0.08f)
-    private val lAnkle = OneEuroFilter2D(minCutoff = 0.85f, beta = 0.06f)
-    private val rAnkle = OneEuroFilter2D(minCutoff = 0.85f, beta = 0.06f)
+    private val lShoulder = OneEuroFilter2D(minCutoff = 1.1f, beta = 1.8f)
+    private val rShoulder = OneEuroFilter2D(minCutoff = 1.1f, beta = 1.8f)
+    private val lHip = OneEuroFilter2D(minCutoff = 1.0f, beta = 1.5f)
+    private val rHip = OneEuroFilter2D(minCutoff = 1.0f, beta = 1.5f)
+    private val lElbow = OneEuroFilter2D(minCutoff = 1.3f, beta = 5.5f)
+    private val rElbow = OneEuroFilter2D(minCutoff = 1.3f, beta = 5.5f)
+    private val lWrist = OneEuroFilter2D(minCutoff = 1.4f, beta = 7.5f)
+    private val rWrist = OneEuroFilter2D(minCutoff = 1.4f, beta = 7.5f)
+    private val lKnee = OneEuroFilter2D(minCutoff = 0.85f, beta = 1.2f)
+    private val rKnee = OneEuroFilter2D(minCutoff = 0.85f, beta = 1.2f)
+    private val lAnkle = OneEuroFilter2D(minCutoff = 0.80f, beta = 1.0f)
+    private val rAnkle = OneEuroFilter2D(minCutoff = 0.80f, beta = 1.0f)
 
     private var consecutiveNulls: Int = 0
 

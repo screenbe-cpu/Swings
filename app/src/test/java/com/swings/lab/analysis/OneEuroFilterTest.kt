@@ -38,7 +38,7 @@ class OneEuroFilterTest {
 
     @Test
     fun `tracks fast ramp velocity with low lag`() {
-        val filter = OneEuroFilter1D(minCutoff = 1.8f, beta = 0.45f)
+        val filter = OneEuroFilter1D(minCutoff = 1.4f, beta = 7.5f)
         var prevOut = -1f
         var lastOut = 0f
         var lastTarget = 0f

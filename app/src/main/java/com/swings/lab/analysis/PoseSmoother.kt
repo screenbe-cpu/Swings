@@ -32,7 +32,7 @@ object PoseSmoother {
             neighborSpanMax = NEIGHBOR_SPAN_MAX,
             rejectDoubleSpikes = true,
             minCutoff = 0.85f,
-            beta = 0.08f
+            beta = 1.2f
         )
         val rightKnee = cleanTrack(
             raw = Array(frames.size) { frames[it].frame.rightKnee },
@@ -42,7 +42,7 @@ object PoseSmoother {
             neighborSpanMax = NEIGHBOR_SPAN_MAX,
             rejectDoubleSpikes = true,
             minCutoff = 0.85f,
-            beta = 0.08f
+            beta = 1.2f
         )
         val leftAnkle = cleanTrack(
             raw = Array(frames.size) { frames[it].frame.leftAnkle },
@@ -52,7 +52,7 @@ object PoseSmoother {
             neighborSpanMax = NEIGHBOR_SPAN_MAX,
             rejectDoubleSpikes = true,
             minCutoff = 0.80f,
-            beta = 0.06f
+            beta = 1.0f
         )
         val rightAnkle = cleanTrack(
             raw = Array(frames.size) { frames[it].frame.rightAnkle },
@@ -62,7 +62,7 @@ object PoseSmoother {
             neighborSpanMax = NEIGHBOR_SPAN_MAX,
             rejectDoubleSpikes = true,
             minCutoff = 0.80f,
-            beta = 0.06f
+            beta = 1.0f
         )
 
         val leftShoulder = cleanTrack(
@@ -73,7 +73,7 @@ object PoseSmoother {
             neighborSpanMax = NEIGHBOR_SPAN_MAX,
             rejectDoubleSpikes = false,
             minCutoff = 1.1f,
-            beta = 0.12f
+            beta = 1.8f
         )
         val rightShoulder = cleanTrack(
             raw = Array(frames.size) { frames[it].frame.rightShoulder },
@@ -83,7 +83,7 @@ object PoseSmoother {
             neighborSpanMax = NEIGHBOR_SPAN_MAX,
             rejectDoubleSpikes = false,
             minCutoff = 1.1f,
-            beta = 0.12f
+            beta = 1.8f
         )
         val leftHip = cleanTrack(
             raw = Array(frames.size) { frames[it].frame.leftHip },
@@ -93,7 +93,7 @@ object PoseSmoother {
             neighborSpanMax = NEIGHBOR_SPAN_MAX,
             rejectDoubleSpikes = false,
             minCutoff = 1.0f,
-            beta = 0.10f
+            beta = 1.5f
         )
         val rightHip = cleanTrack(
             raw = Array(frames.size) { frames[it].frame.rightHip },
@@ -103,7 +103,7 @@ object PoseSmoother {
             neighborSpanMax = NEIGHBOR_SPAN_MAX,
             rejectDoubleSpikes = false,
             minCutoff = 1.0f,
-            beta = 0.10f
+            beta = 1.5f
         )
 
         val leftElbow = cleanTrack(
@@ -113,8 +113,8 @@ object PoseSmoother {
             spikeThreshold = ARM_SPIKE_THRESHOLD,
             neighborSpanMax = ARM_NEIGHBOR_SPAN_MAX,
             rejectDoubleSpikes = false,
-            minCutoff = 1.6f,
-            beta = 0.38f
+            minCutoff = 1.3f,
+            beta = 5.5f
         )
         val rightElbow = cleanTrack(
             raw = Array(frames.size) { frames[it].frame.rightElbow },
@@ -123,8 +123,8 @@ object PoseSmoother {
             spikeThreshold = ARM_SPIKE_THRESHOLD,
             neighborSpanMax = ARM_NEIGHBOR_SPAN_MAX,
             rejectDoubleSpikes = false,
-            minCutoff = 1.6f,
-            beta = 0.38f
+            minCutoff = 1.3f,
+            beta = 5.5f
         )
         val leftWrist = cleanTrack(
             raw = Array(frames.size) { frames[it].frame.leftWrist },
@@ -133,8 +133,8 @@ object PoseSmoother {
             spikeThreshold = ARM_SPIKE_THRESHOLD,
             neighborSpanMax = ARM_NEIGHBOR_SPAN_MAX,
             rejectDoubleSpikes = false,
-            minCutoff = 1.8f,
-            beta = 0.45f
+            minCutoff = 1.4f,
+            beta = 7.5f
         )
         val rightWrist = cleanTrack(
             raw = Array(frames.size) { frames[it].frame.rightWrist },
@@ -143,8 +143,8 @@ object PoseSmoother {
             spikeThreshold = ARM_SPIKE_THRESHOLD,
             neighborSpanMax = ARM_NEIGHBOR_SPAN_MAX,
             rejectDoubleSpikes = false,
-            minCutoff = 1.8f,
-            beta = 0.45f
+            minCutoff = 1.4f,
+            beta = 7.5f
         )
 
         return frames.mapIndexed { i, item ->
